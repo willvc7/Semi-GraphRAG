@@ -1,0 +1,12 @@
+.git
+.venv
+.vscode
+.idea
+.staging
+doc_temp
+logs
+.env
+**/__pycache__
+data/index_output
+data/processed
+data/uploads

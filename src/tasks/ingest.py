@@ -1,0 +1,116 @@
+import asyncio
+from typing import List, Optional
+from src.utils.logger import logger
+from src.ingestion.scrapers.rss_scraper import RssScraper
+from src.ingestion.scrapers.csv_scraper import CsvScraper
+from src.ingestion.pipeline import ETLPipeline
+from src.config.settings import settings
+from src.services.job_service import job_service
+from src.services.search_service import indexer_instance
+
+# 全域鎖：同時間只允許一個擷取 pipeline 執行。
+# 後到的 trigger 會在此排隊等待，避免併發寫入 processed_docs.jsonl / seen_urls.txt。
+_pipeline_lock = asyncio.Lock()
+
+async def _report_progress(job_id: Optional[str], **kwargs) -> None:
+    """安全地回報 job 進度；未帶 job_id 或回報失敗時不中斷 pipeline"""
+    if not job_id:
+        return
+    try:
+        await job_service.update_progress(job_id, **kwargs)
+    except Exception:
+        logger.warning("Failed to report job progress (job_id={})", job_id)
+
+async def _run_pipeline_locked(
+    feed_urls: List[str],
+    csv_paths: List[str],
+    seed_entities: List[str],
+    csv_source_type: str,
+    job_id: Optional[str],
+) -> dict:
+    """實際執行擷取 pipeline。呼叫端必須已持有 _pipeline_lock。"""
+    await _report_progress(job_id, stage="initializing")
+    await indexer_instance.ensure_initialized()
+
+    # Extract
+    raw_docs = []
+
+    if feed_urls:
+        await _report_progress(job_id, stage="fetching_rss")
+        rss_scraper = RssScraper(feed_urls=feed_urls)
+        rss_docs = await asyncio.to_thread(rss_scraper.fetch)
+        raw_docs.extend(rss_docs)
+        logger.info(f"Loaded {len(rss_docs)} documents from RSS feeds.")
+
+    if csv_paths:
+        await _report_progress(job_id, stage="fetching_csv")
+        csv_scraper = CsvScraper(file_paths=csv_paths, source_type=csv_source_type)
+        csv_docs = await asyncio.to_thread(csv_scraper.fetch)
+        raw_docs.extend(csv_docs)
+        logger.info(f"Loaded {len(csv_docs)} documents from local CSV.")
+
+    resumed = 0
+    if not raw_docs:
+        logger.warning("No raw documents fetched from any sources.")
+        # 即使沒有新文件，仍嘗試續傳先前因中斷而卡住的 LightRAG 文件
+        resumed = await indexer_instance.resume_stuck_docs()
+        await _report_progress(job_id, parsed=0, valid=0, resumed=resumed)
+        return {"status": "success", "parsed": 0, "valid": 0, "resumed": resumed}
+
+    # Transform（純過濾，不寫任何 checkpoint 狀態）
+    await _report_progress(job_id, stage="etl_filtering", parsed=len(raw_docs))
+    pipeline = ETLPipeline(seed_entities=seed_entities)
+    valid_docs = await asyncio.to_thread(pipeline.process, raw_docs)
+
+    # Load（先提交給 LightRAG；提交成功才會被標記為已處理）
+    submitted = 0
+    if valid_docs:
+        await _report_progress(job_id, stage="ingesting", valid=len(valid_docs))
+        await indexer_instance.ingest_documents(valid_docs)
+        submitted = len(valid_docs)
+        logger.success(f"Successfully submitted {submitted} documents.")
+    else:
+        logger.warning("No valid documents after ETL processing")
+
+    # 續傳先前卡住的文件（quota 失敗 / crash 殘留的 pending/failed/processing）
+    resumed = await indexer_instance.resume_stuck_docs()
+
+    # 只有 LightRAG 提交成功後才寫入 seen_urls / processed_docs.jsonl
+    # 如此一來，若在此處之前中斷，下次執行會重新提交，不會永久遺失
+    pipeline.commit(valid_docs)
+
+    await _report_progress(job_id, stage="done", parsed=len(raw_docs), valid=submitted, resumed=resumed)
+    return {"status": "success", "parsed": len(raw_docs), "valid": submitted, "resumed": resumed}
+
+async def run_ingestion_pipeline(
+    csv_files: Optional[List[str]] = None,
+    rss_feeds: Optional[List[str]] = None,
+    csv_source_type: str = "local_csv",
+    job_id: Optional[str] = None,
+) -> dict:
+    logger.info(f"Starting background ingestion pipeline (job_id={job_id})")
+    try:
+        feed_urls = rss_feeds if rss_feeds is not None else (settings.scrapers.get("rss_feeds") or [])
+        csv_paths = csv_files if csv_files is not None else (settings.scrapers.get("csv_files") or [])
+        seed_entities = settings.ontology.get("seed_entities", [])
+        if not (feed_urls or csv_paths) or not seed_entities:
+            logger.warning("未設定任何資料來源（rss/csv），略過")
+            return {"status": "error", "reason": "missing_sources_or_seed_entities"}
+
+        # 排隊等待：若前一個擷取仍在執行，此 job 會等待其完成
+        if _pipeline_lock.locked():
+            logger.info("Previous ingestion still running; queuing this job (job_id={})", job_id)
+            await _report_progress(job_id, stage="waiting_for_previous")
+
+        async with _pipeline_lock:
+            return await _run_pipeline_locked(
+                feed_urls=feed_urls,
+                csv_paths=csv_paths,
+                seed_entities=seed_entities,
+                csv_source_type=csv_source_type,
+                job_id=job_id,
+            )
+
+    except Exception as e:
+        logger.error("Background ingestion pipeline failed", exc_info=True)
+        return {"status": "error", "reason": str(e)}

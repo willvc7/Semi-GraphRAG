@@ -1,0 +1,192 @@
+# semi-graphrag
+
+**半導體供應鏈因果知識圖譜 RAG 系統**：從新聞中抽取企業、技術與事件之間的因果關係，建成知識圖譜，並提供**每個答案都附可驗證來源**的問答服務。
+
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+![實際介面：提問後回答附上已驗證的新聞來源，3D 圖譜同步標示相關實體](docs/images/demo_qa.png)
+
+<sub>實際執行畫面：左側為附引用的回答（每個 `[n]` 都已比對到語料中的新聞網址），右側 3D 圖譜標示出與問題相關的實體。</sub>
+
+---
+
+## 專案背景
+
+企業導入 LLM 時，最常見的疑慮是「答案能不能信」。一般 RAG 系統即使附上引用，也無法保證引用真的存在、內容真的出自該來源。
+
+本專案以半導體供應鏈為領域，聚焦兩個問題：
+
+1. **可驗證性**：系統檢查回答中的每一個引用是否對應到真實的新聞來源；無法佐證時拒絕作答，而不是回傳可能錯誤的內容。
+2. **因果可視化**：以知識圖譜呈現「哪個事件影響了誰」，讓使用者看到完整的影響鏈，而不只是一段摘要文字。
+
+## 核心功能
+
+| 功能 | 說明 |
+|---|---|
+| 引用驗證（幻覺攔截） | 回答中的 `[n]` 引用逐一比對新聞來源；驗證失敗會清除快取並重試，仍失敗則拒絕回答 |
+| 混合知識圖譜 | 人工維護的產業本體（公司 → 供應鏈上中下游）與 LLM 從新聞抽取的動態因果關係合併，並對齊實體 ID |
+| 受控的實體與關係抽取 | 實體限定 `company` / `technology` / `event`；關係限定 `CAUSES`、`DEPENDS_ON`、`MITIGATES`、`SUPPLIES_TO`；同義名稱自動合併（如 TSMC → 台積電） |
+| 增量擷取與中斷續傳 | 以 URL 去重；因 API 配額或程式中斷而未完成的文件，下次執行自動續傳 |
+| 3D 圖譜介面 | 互動式 3D 力導向圖，可搜尋實體、檢視鄰近關係 |
+| 管理介面 | 上傳 CSV、選擇 RSS 來源、監看擷取進度、編輯／合併／刪除實體 |
+| LLM 供應商切換 | 雲端 Gemini 與本地 Ollama 可透過設定檔切換 |
+
+## 系統架構
+
+![系統概念圖：供應關係、因果事件鏈與引用驗證](docs/images/graph_hero.png)
+
+```mermaid
+flowchart LR
+    subgraph 資料擷取
+        A[新聞 RSS / CSV] --> B[ETL<br/>去重・實體共現過濾]
+        B --> C[LightRAG<br/>實體與因果關係抽取]
+    end
+
+    subgraph 知識儲存
+        C --> D[(動態因果圖<br/>GraphML)]
+        O[產業本體 JSON] --> E[(DuckDB<br/>靜態本體)]
+    end
+
+    subgraph 服務層 FastAPI
+        D --> G[圖譜合併匯出]
+        E --> G
+        G --> V[3D 視覺化介面]
+
+        Q[使用者提問] --> R[RAG 生成回答]
+        D --> R
+        R --> H{引用驗證}
+        H -->|通過| OK[附來源的回答]
+        H -->|失敗| NG[重試 / 拒絕作答]
+    end
+```
+
+## 技術棧
+
+| 類別 | 技術 |
+|---|---|
+| 後端 | Python 3.10+、FastAPI、Pydantic、Uvicorn |
+| RAG / 知識圖譜 | LightRAG、GraphML |
+| 資料庫 | DuckDB |
+| LLM | Google Gemini（`gemini-flash-lite-latest`、`gemini-embedding-001`），可切換 Ollama |
+| 前端 | 原生 JavaScript、3D Force-Graph |
+| 工具 | uv、Docker、loguru |
+
+## 快速開始
+
+**需求**：Python 3.10+、[uv](https://docs.astral.sh/uv/)、Gemini API key（或本地 Ollama）
+
+```bash
+# 1. 安裝相依套件
+uv sync
+
+# 2. 設定環境變數：複製範本後填入 GEMINI_API_KEY
+cp .env.example .env
+
+# 3. 載入產業本體（需在啟動服務前執行：本體中的公司名稱會成為擷取時的 seed 實體）
+uv run python -m src.ingestion.ontology_loader
+
+# 4. 啟動服務（預設 http://localhost:8888）
+uv run python -m src.api.main
+```
+
+也可以使用 Docker（依 `uv.lock` 安裝鎖定版本）：
+
+```bash
+docker compose run --rm lightrag-app python -m src.ingestion.ontology_loader
+docker compose up --build
+```
+
+啟動後可開啟：
+
+- 3D 圖譜介面：<http://localhost:8888/graph-view>
+- 管理介面：<http://localhost:8888/graph-view/admin.html>
+- API 文件（Swagger）：<http://localhost:8888/api/docs>（開發模式）
+
+> 所有指令需在專案根目錄執行。
+
+### 第一次使用：匯入範例資料
+
+剛啟動時只有靜態產業本體，**尚未擷取任何新聞，此時問答會回傳 503**（引用驗證需要已擷取的新聞作為比對來源）。可先匯入 repo 附的範例資料：
+
+```bash
+# 上傳範例 CSV，回傳 job_id；擷取在背景執行（會呼叫 LLM 抽取實體與關係）
+curl -F "file=@data/samples/sample_news.csv" http://localhost:8888/api/v1/ingest/upload
+
+# 查詢擷取進度，status 變成 succeeded 即完成
+curl http://localhost:8888/api/v1/ingest/jobs/<job_id>
+
+# 提問
+curl -X POST http://localhost:8888/api/v1/search \
+  -H "Content-Type: application/json" \
+  -d '{"query": "台積電的先進製程擴產依賴哪些設備供應商？"}'
+```
+
+也可以在管理介面的「資料擷取」分頁直接上傳。`data/samples/sample_news.csv` 是為示範而撰寫的虛構新聞，連結指向 `example.com`，不代表真實報導。
+
+### 資料來源
+
+本 repo 不含真實新聞資料。可透過管理介面上傳 CSV（欄位：`title`、`summary`、`link`、`published_at`），或在管理介面的「來源與 Seed」分頁勾選 RSS 來源。擷取時只保留至少提到兩個 seed 實體的文章。
+
+### 切換 LLM 供應商
+
+在 `settings.yaml` 中同時修改 `llm.provider` 與 `llm.embedding.provider`：
+
+| 供應商 | 設定值 | 需求 |
+|---|---|---|
+| Gemini（預設） | `gemini` | `.env` 中設定 `GEMINI_API_KEY` |
+| Ollama | `ollama` | Ollama 服務可連線，且已下載對應模型 |
+
+## API
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| `POST` | `/api/v1/search` | 圖譜 RAG 問答，回傳答案與已驗證來源 |
+| `GET` | `/api/v1/graph/export` | 匯出合併後的圖譜節點與關係 |
+| `POST` | `/api/v1/ingest/trigger` | 於背景觸發新聞擷取與索引 |
+| `POST` | `/api/v1/ingest/upload` | 上傳 CSV 並於背景擷取 |
+| `GET` | `/api/v1/ingest/jobs/{job_id}` | 查詢擷取工作狀態 |
+| `GET` | `/api/v1/entities` | 列出圖譜實體 |
+| `POST` | `/api/v1/entities/edit` | 編輯或重新命名實體 |
+| `POST` | `/api/v1/entities/merge` | 合併重複實體 |
+| `DELETE` | `/api/v1/entities/{entity_name}` | 刪除實體及其關係 |
+
+回應範例（`/api/v1/search`）：
+
+```json
+{
+  "answer": "台積電擴大先進封裝產能，以因應 AI 晶片需求 [1]",
+  "used_sources": [
+    { "citation_id": 1, "doc_id": "csv_ab12cd34", "url": "https://...", "title": "..." }
+  ],
+  "retrieved_but_unused": []
+}
+```
+
+## 專案結構
+
+```
+src/
+├── api/          FastAPI 路由與前端靜態檔
+├── config/       設定載入（settings.yaml + .env）
+├── indexer/      LightRAG 封裝、LLM 供應商工廠、快取管理
+├── ingestion/    RSS / CSV 爬蟲、ETL 管線、產業本體載入
+├── query/        DuckDB 與文件儲存庫
+├── services/     問答（含引用驗證）、圖譜匯出、背景任務
+├── tasks/        擷取與維護腳本
+└── utils/        日誌與請求追蹤
+data/ontology/    產業本體資料
+docs/             技術文件
+```
+
+## 已知限制與未來規劃
+
+- 尚未建立自動化測試與 CI
+- 動態圖譜品質取決於 LLM 抽取結果，偶有實體重複或關係誤判，目前透過管理介面手動合併、修正
+- 規劃加入事件影響傳播分析（例如：某供應商斷供時，下游受影響的企業）
+
+## 技術文件
+
+- [JSONL 資料損毀排查紀錄](docs/jsonl-joined-lines-troubleshooting.md)

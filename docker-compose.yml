@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  lightrag-app:
+    build: .
+    container_name: semi-graphrag-mvp-app
+    ports:
+      - "8888:8888"
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway" 
+    restart: always

@@ -1,0 +1,94 @@
+import os
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+
+from src.api.routes import router
+from src.utils.logger import CorrelationIdMiddleware, logger
+from src.indexer.engine import GraphIndexer
+
+ENVIRONMENT = os.getenv("APP_ENV", "development")
+ALLOWED_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:8888").split(",")
+
+# logger.add("logs/output.json", serialize=True)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # ==================== Startup 階段 ====================
+    logger.info(f"Application starting up in {ENVIRONMENT} mode...")
+    try:
+        indexer = GraphIndexer()
+        await indexer.ensure_initialized()
+        logger.info("GraphIndexer initialized successfully (LightRAG/DuckDB connected).")
+    except Exception as e:
+        logger.critical(f"Failed to initialize GraphIndexer: {e}", exc_info=True)
+        logger.critical("Shutting down due to critical initialization failure.")
+        sys.exit(1) 
+    
+    yield   # ← 應用程式正常運行
+    
+    # ==================== Shutdown 階段 ====================
+    logger.info("Application shutting down. Cleaning up resources...")
+    # 可在此處加入 await indexer.close() 等資源釋放邏輯
+
+# 建立 FastAPI 應用程式
+app = FastAPI(
+    title="Semi-GraphRAG API",
+    description="半導體供應鏈因果圖譜系統 API (Powered by LightRAG)",
+    version="1.0.0",
+    lifespan=lifespan,
+    docs_url="/api/docs" if ENVIRONMENT == "development" else None, # 正式環境隱藏 Swagger UI
+    redoc_url=None
+)
+
+# --- 中介軟體 (Middleware) 設定 ---
+# 1. 請求追蹤
+app.add_middleware(CorrelationIdMiddleware)
+
+# 2. Gzip 壓縮 (針對大於 1000 bytes 的圖譜 JSON 回應進行壓縮)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+# 3. CORS 安全防護
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS if ENVIRONMENT == "production" else ["*"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+# --- 全域錯誤處理 (Global Exception Handler) ---
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """攔截所有未預期的錯誤，統一回傳格式，避免敏感資訊外流"""
+    logger.error(f"Unhandled Exception on {request.url.path}: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "伺服器內部發生預期外的錯誤，請聯繫系統管理員。"}
+    )
+
+# --- 路由掛載 ---
+app.include_router(router, prefix="/api/v1")
+
+# --- 靜態視覺化網頁掛載 ---
+static_dir = os.path.join(os.path.dirname(__file__), "static")
+os.makedirs(static_dir, exist_ok=True)
+app.mount("/graph-view", StaticFiles(directory=static_dir, html=True), name="static")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.getenv("PORT", 8888))
+    uvicorn.run(
+        "src.api.main:app", 
+        host="0.0.0.0", 
+        port=port, 
+        reload=(ENVIRONMENT == "development"),
+        log_config=None,
+        workers=1 # 使用 LightRAG 記憶體消耗較大，本地端建議 workers=1
+    )
