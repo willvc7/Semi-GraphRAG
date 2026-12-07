@@ -1,0 +1,82 @@
+body { 
+    margin: 0; 
+    overflow: hidden; 
+    background-color: #020408; 
+    color: #fff; 
+    font-family: "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; 
+}
+
+/* 網頁與自訂容器捲軸樣式 */
+::-webkit-scrollbar { 
+    width: 6px; 
+}
+::-webkit-scrollbar-track { 
+    background: rgba(0, 0, 0, 0.1); 
+}
+::-webkit-scrollbar-thumb { 
+    background: rgba(0, 240, 255, 0.3); 
+    border-radius: 3px; 
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 240, 255, 0.6); 
+}
+
+/* 玻璃擬態面板 */
+.glass-panel {
+    background: rgba(10, 15, 25, 0.85); 
+    backdrop-filter: blur(15px);
+    -webkit-backdrop-filter: blur(15px);
+    border-right: 1px solid rgba(0, 240, 255, 0.2); 
+    box-shadow: 10px 0 30px rgba(0, 0, 0, 0.5);
+}
+
+/* ===== 首屏模式：乾淨的提問+參數設定，無圖譜 ===== */
+/* 面板置中並加寬，resize/hide 按鈕在首屏不適用 */
+body.home-mode #left-panel {
+    left: 50%;
+    width: min(640px, calc(100vw - 48px)) !important;
+    transform: translateX(-50%);
+    border-right: none;
+    box-shadow: 0 0 60px rgba(0, 240, 255, 0.08);
+}
+
+body.home-mode #resize-btn,
+body.home-mode #hide-panel-btn {
+    display: none;
+}
+
+/* 圖譜激活時移除首屏模式的置中版面 */
+body:not(.home-mode) #left-panel {
+    transform: none;
+}
+
+/* Markdown 生成內容的視覺呈現定義 */
+.markdown-content h3 {
+    color: #00f0ff; 
+    font-size: 1.1rem; 
+    font-weight: bold; 
+    margin-top: 1.5rem; 
+    margin-bottom: 0.75rem;
+    border-bottom: 1px solid rgba(0, 240, 255, 0.3); 
+    padding-bottom: 0.25rem;
+}
+.markdown-content p { 
+    margin-bottom: 0.75rem; 
+    line-height: 1.6; 
+    color: #d1d5db; 
+}
+.markdown-content strong { 
+    color: #fff; 
+    text-shadow: 0 0 5px rgba(255, 255, 255, 0.4); 
+}
+.markdown-content a { 
+    color: #00f0ff; 
+    text-decoration: none; 
+    transition: color 0.2s, text-decoration 0.2s; 
+}
+.markdown-content a:hover,
+.markdown-content a:focus { 
+    color: #8a2be2; 
+    text-decoration: underline; 
+    outline: none;
+}

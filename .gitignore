@@ -1,0 +1,44 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+
+# --- Editor / IDE ---
+.vscode/
+.idea/
+
+# --- Secrets ---
+.env
+
+# --- Runtime artifacts ---
+logs/
+
+# --- Generated data (LightRAG workspace, DuckDB, processed docs) ---
+data/index_output/
+data/processed/
+
+# --- Runtime admin overrides written by the admin UI ---
+data/admin_overrides.json
+
+# --- User-uploaded CSV files ---
+data/uploads/
+
+# --- User-provided source data (not redistributed; provide your own) ---
+1.csv
+
+# --- Staging area for scratch / backup files ---
+.staging/
+# --- Local-only notes (not published) ---
+AGENTS.md
+docs/research-report.md

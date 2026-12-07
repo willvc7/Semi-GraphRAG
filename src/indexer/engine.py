@@ -1,0 +1,161 @@
+from typing import List
+from lightrag import LightRAG, QueryParam
+from src.config.settings import settings
+from src.ingestion.models import SemiconductorDocument
+from src.utils.logger import logger, force_hijack_loggers
+
+from src.indexer.factory import create_lightrag_instance
+from src.indexer.cache_manager import LightRAGCacheManager
+
+class GraphIndexer:
+    """
+    半導體知識圖譜索引引擎
+    """
+    _instance = None
+    _initialized = False
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __init__(self):
+        if hasattr(self, '_initialized_once'):
+            return
+            
+        self._initialized_once = True
+        self.work_dir = settings.working_dir
+        self.rag: LightRAG = None
+        self.cache_manager: LightRAGCacheManager = None
+        
+        logger.info(f"GraphIndexer singleton instance created (Provider: {settings.llm.provider.lower()})")
+
+    async def ensure_initialized(self):
+        """確保 LightRAG 已正確初始化"""
+        if self._initialized:
+            return
+        
+        logger.info("Starting LightRAG full initialization...")
+        
+        try:
+            if self.rag is None:
+                self.rag = create_lightrag_instance(self.work_dir)
+                self.cache_manager = LightRAGCacheManager(self.rag)
+            
+            force_hijack_loggers()
+            await self.rag.initialize_storages()
+            force_hijack_loggers()
+            logger.info("rag.initialize_storages() completed")
+            
+            try:
+                from lightrag.kg.shared_storage import initialize_pipeline_status
+                await initialize_pipeline_status()
+                logger.info("initialize_pipeline_status completed")
+            except Exception as e:
+                logger.error(f"Pipeline status initialization failed: {e}")
+                raise
+                
+            if hasattr(self.rag, 'doc_status') and hasattr(self.rag.doc_status, 'initialize'):
+                await self.rag.doc_status.initialize()
+                logger.info("doc_status initialized")
+            
+            force_hijack_loggers()
+            self._initialized = True
+            logger.info("LightRAG fully initialized successfully")
+            
+        except Exception as e:
+            logger.error(f"LightRAG initialization failed: {e}", exc_info=True)
+            raise
+
+    async def invalidate_query_cache(self, query: str):
+        """
+        將快取失效作業委託給快取管理器
+        """
+        await self.ensure_initialized()
+        await self.cache_manager.invalidate_query_cache(query)
+
+    async def resume_stuck_docs(self) -> int:
+        """
+        續傳處理 LightRAG storage 中卡住的文件（PENDING / FAILED / PROCESSING）。
+
+        中斷（程序 crash、quota 失敗等）後殘留的文件狀態皆落在 doc_status，
+        LightRAG 每次處理都會把通過一致性檢查的 failed/processing 重設為 pending
+        並重新抽取。此方法讓「即使沒有新文件」的擷取觸發也能把先前卡住的文件排隊續跑。
+
+        回傳本次排入續傳的文件數量（非終端狀態 doc 總數）。
+        """
+        await self.ensure_initialized()
+
+        stuck_count = 0
+        try:
+            from lightrag.base import DocStatus
+            counts = await self.rag.doc_status.get_status_counts()
+            stuck_count = int(counts.get(DocStatus.PENDING.value, 0) or 0) \
+                + int(counts.get(DocStatus.FAILED.value, 0) or 0) \
+                + int(counts.get(DocStatus.PROCESSING.value, 0) or 0)
+        except Exception as e:
+            logger.warning("Failed to query doc_status counts: {e}", e=str(e), exc_info=True)
+
+        if stuck_count:
+            logger.info(f"Resuming {stuck_count} stuck LightRAG document(s)")
+
+        try:
+            await self.rag.apipeline_process_enqueue_documents()
+        except Exception as e:
+            logger.error(f"LightRAG resume pass failed: {e}", exc_info=True)
+            raise
+
+        return stuck_count
+
+    async def ingest_documents(self, documents: List[SemiconductorDocument]):
+        """
+        灌入半導體文檔資料
+        """
+
+        if not documents:
+            logger.warning("No documents to ingest")
+            return
+
+        valid_docs = [doc for doc in documents if doc.content and doc.content.strip()]
+        
+        if not valid_docs:
+            logger.warning("All documents are empty")
+            return
+
+        contents = [doc.content.strip() for doc in valid_docs]
+        urls = [doc.source_url for doc in valid_docs]
+
+        logger.info(f"Starting ingestion of {len(contents)} documents...")
+        await self.ensure_initialized()
+
+        try:
+            await self.rag.ainsert(
+                input=contents,
+                file_paths=urls
+            )
+            logger.info(f"Ingestion completed: {len(contents)} documents")
+        except Exception as e:
+            logger.error(f"Ingestion failed: {e}", exc_info=True)
+            raise
+
+    async def query(self, query: str, **kwargs):
+        """
+        執行圖譜檢索與 RAG 查詢
+        """
+        await self.ensure_initialized()
+        try:
+            param = QueryParam(
+                mode=kwargs.get("mode", settings.llm.rag.mode),
+                only_need_context=kwargs.get("only_need_context", False),
+                user_prompt=settings.prompts.user_prompt,
+                enable_rerank=settings.llm.rag.enable_rerank,
+            )
+            
+            for key, value in kwargs.items():
+                if key not in ["mode", "only_need_context", "user_prompt"]:
+                    setattr(param, key, value)
+                    
+            return await self.rag.aquery(query, param)
+        except Exception as e:
+            logger.error(f"Query failed: {e}", exc_info=True)
+            raise

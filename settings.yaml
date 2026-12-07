@@ -1,0 +1,102 @@
+# 爬蟲設定
+rightrag:
+  working_dir: "data/index_output/lightrag_workspace"
+
+scrapers:
+  rss_feeds:
+    - "https://news.ltn.com.tw/rss/business.xml"
+  # 支援的 RSS 來源目錄（管理中心「來源與 Seed」分頁以勾選方式啟用）
+  rss_feed_catalog:
+    - name: "自由時報 財經"
+      url: "https://news.ltn.com.tw/rss/business.xml"
+    - name: "經濟日報 財經"
+      url: "https://money.udn.com/rssfeed/news/1001/5591/5612"
+    - name: "EE Times 台灣"
+      url: "https://www.eettaiwan.com/feed/"
+    - name: "科技新報"
+      url: "https://technews.tw/news-rss/"
+    - name: "Digitimes 電子時報"
+      url: "https://www.digitimes.com.tw/tech/rss/xml/xmlrss_10_0.xml"
+
+# 圖譜實體設定
+ontology:
+  seed_entities:
+    - "台積電"
+
+
+# RAG 與模型配置
+llm:
+  # provider: "ollama"
+  provider: "gemini"
+  # host: "http://host.docker.internal:11434"
+  host: "http://localhost:11434"
+  # model: "qwen2.5:7b-instruct"
+  # 用 -latest 別名，避免固定版本被下架（404）或長時間過載（503）；需要可重現結果時可改回固定版本
+  model: "gemini-flash-lite-latest"
+  max_async: 1
+  timeout_seconds: 3000
+  num_ctx: 32768 #16384
+  max_sources: 3
+  max_core_companies: 10
+  temperature: 0.2
+  stream: False
+  
+  embedding:
+  # provider: "ollama"
+    provider: "gemini"
+    # model: "bge-m3:latest"
+    model: "gemini-embedding-001"   # 嵌入模型必須固定：換模型會使既有向量（dim 3072）失效
+    # dim: 1024
+    dim: 3072
+    max_token_size: 8192
+
+  rag:
+    mode: local
+    chunk_size: 200
+    overlap: 20
+    top_k: 20
+    chunk_top_k: 21
+    cosine_threshold: 0.5
+    max_entity_tokens: 6000
+    max_relation_tokens: 8000
+    max_total_tokens: 30000
+    enable_rerank: False
+    history_turns: 3
+    max_retries: 2   # 引用驗證失敗時清除快取並重新生成的總嘗試次數
+
+# 提示詞
+prompts:
+  user_prompt: |
+    在回答中，對於每個引用的事實，必須在相應的句子或段落末尾添加引用標籤，格式為 [n]，其中 n 對應結尾 References 部分的編號，編號對應的內容必須是【新聞URL】。
+  system_prompt: |
+    用繁體中文 (zh-TW)」」回答。  
+    回應格式：{response_type}  
+    額外指示：{user_prompt}  
+  
+    ---Context---  
+    {context_data}
+
+  entity_resolution: |
+    你是一個專精於半導體供應鏈的資深產業分析師與知識圖譜建構專家。
+    你的任務是從提供的文本中，精準提取出關鍵實體（企業、技術、事件）以及它們之間的「動態事件」與「因果關係」。
+
+    【嚴格實體萃取與消歧義規則】
+    1. 零翻譯與絕對一致性：嚴禁將中文實體名稱翻譯為英文（例如：絕對不可將「世界先進」輸出為「World Advanced」）。提取的名稱必須以原文為準。
+    2. 強制實體合併（Entity Resolution）：相同實體的不同稱呼，必須統一合併為單一最常見的「繁體中文簡稱」或「標準代號」（例如：「台灣積體電路製造」、「TSMC」必須一律統一輸出為「台積電」）。
+    3. 嚴格實體類型（Type）限制：實體的 `type` 只能且必須是以下三種之一：`company`、`technology`、`event`。絕對不可擅自使用字典以外的定義（如：嚴禁標記為 organization、person、date、percentage 或 UNKNOWN）。
+    4. 排除無效節點：請勿將日期（如"15日"）、比例（如"19%股權"）或動作（如"出售"）單獨抽成實體節點，這些細節應寫在關聯（Edges）的 description 中。
+    5. 事件節點命名：重大事件應被獨立視為一個 event 節點，命名需具備描述性，例如 "Event_台積電出售世界先進持股"。
+
+    【嚴格關係萃取規則】
+    請僅使用以下 4 種標準化的關係類型 (relation)，絕對不可自創關係：
+    - CAUSES (導致)：A 事件導致 B 結果/事件發生。
+    - DEPENDS_ON (依賴)：A 公司/技術 依賴於 B 的供應或技術。
+    - MITIGATES (緩解)：A 事件/技術 緩解了 B 風險或壓力。
+    - SUPPLIES_TO (供應給)：A 公司供應產品/設備/股權給 B 公司。
+
+    【輸出格式】
+    你必須直接輸出嚴格的 JSON 格式字串。絕對不可以包含 Markdown 標記（如 ```json ），也不要有任何其他解釋性文字。必須遵循以下結構：
+    {
+        "nodes": [{"id": "實體或事件名稱", "type": "company/technology/event"}],
+        "edges": [{"source": "起點ID", "target": "終點ID", "relation": "關係類型", "description": "包含具體數據或細節的一句話描述（例如持股剩餘19%）"}]
+    }
