@@ -37,6 +37,19 @@ export function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+/**
+ * 只放行 http/https 網址；javascript:、data: 等其他協定一律回傳 '#'。
+ * 回傳值仍需經 escapeHtml 才能放進 HTML 屬性。
+ */
+export function safeUrl(value) {
+    try {
+        const url = new URL(String(value ?? ''), window.location.href);
+        return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : '#';
+    } catch {
+        return '#';
+    }
+}
+
 export function formatTime(timestamp) {
     if (!timestamp) return '—';
     const d = new Date(timestamp * 1000);

@@ -11,9 +11,33 @@ const instance = axios.create({
     timeout: 120000,
 });
 
+// 管理權杖：後端設定 ADMIN_API_TOKEN 時，修改類端點需要 X-Admin-Token。
+// 存在 sessionStorage（關閉分頁即清除），不寫進程式或網址。
+const ADMIN_TOKEN_KEY = 'semiGraphragAdminToken';
+
+instance.interceptors.request.use(config => {
+    const token = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+    if (token) {
+        config.headers = config.headers || {};
+        config.headers['X-Admin-Token'] = token;
+    }
+    return config;
+});
+
 instance.interceptors.response.use(
     res => res,
-    err => {
+    async err => {
+        const config = err.config;
+        // 401 = 權杖缺少或錯誤：詢問一次後重送；取消輸入則照常回報錯誤
+        if (err.response?.status === 401 && config && !config.__adminRetried) {
+            sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+            const token = window.prompt('此操作需要管理權杖（ADMIN_API_TOKEN）：');
+            if (token) {
+                sessionStorage.setItem(ADMIN_TOKEN_KEY, token.trim());
+                config.__adminRetried = true;
+                return instance.request(config);
+            }
+        }
         err.userMessage = err.response?.data?.detail || err.message;
         return Promise.reject(err);
     }

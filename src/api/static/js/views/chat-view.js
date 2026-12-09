@@ -3,6 +3,7 @@
  */
 import { api } from '../core/api-client.js';
 import { GraphController } from '../controllers/graph-controller.js';
+import { escapeHtml, safeUrl } from '../core/ui-utils.js';
 
 export function initChatView() {
     const searchForm = document.getElementById('search-form');
@@ -63,22 +64,28 @@ export function initChatView() {
             });
 
             // 步驟 3. 在消毒後的安全 HTML "內文" 中，精準植入引用超連結
-            if (data.used_sources && data.used_sources.length > 0) {
-                data.used_sources.forEach(src => {
-                    const regex = new RegExp('\\\\*\\[\\s*' + src.citation_id + '\\s*\\\\*\\]', 'g');
+            // 注意：這些字串在 DOMPurify 之後才拼接，不受其保護。url/title 來自新聞內容與使用者上傳的 CSV，
+            // 必須自行跳脫，且只允許 http(s) 網址，否則可注入 HTML 或 javascript: 連結（儲存型 XSS）。
+            const sources = (data.used_sources || []).map(src => ({
+                id: Number(src.citation_id),
+                href: escapeHtml(safeUrl(src.url)),
+                title: escapeHtml(src.title),
+            })).filter(src => Number.isInteger(src.id));
 
-                    // 替換成內嵌超連結 (帶有完整 href、target 與 title)
-                    safeHtml = safeHtml.replace(regex, `<a href="${src.url}" target="_blank" title="${src.title}">[${src.citation_id}]</a>`);
-                });
-            }
+            sources.forEach(src => {
+                const regex = new RegExp('\\\\*\\[\\s*' + src.id + '\\s*\\\\*\\]', 'g');
+                const link = `<a href="${src.href}" target="_blank" rel="noopener noreferrer" title="${src.title}">[${src.id}]</a>`;
+                // 用函式取代：字串取代會把 title 內的 $&、$` 當成特殊樣式展開
+                safeHtml = safeHtml.replace(regex, () => link);
+            });
 
             // 步驟 4. 拼接底部的參考文獻區塊
-            if (data.used_sources && data.used_sources.length > 0) {
+            if (sources.length > 0) {
                 safeHtml += `<h3>參考文獻</h3><div class="flex flex-col gap-2 mt-2">`;
-                data.used_sources.forEach(src => {
+                sources.forEach(src => {
                     safeHtml += `
-                        <a href="${src.url}" target="_blank" class="block p-2 bg-tech-cyan/10 border border-tech-cyan/30 rounded text-xs no-underline hover:bg-tech-cyan/20">
-                            <span class="text-tech-cyan font-bold mr-1">[${src.citation_id}]</span> 
+                        <a href="${src.href}" target="_blank" rel="noopener noreferrer" class="block p-2 bg-tech-cyan/10 border border-tech-cyan/30 rounded text-xs no-underline hover:bg-tech-cyan/20">
+                            <span class="text-tech-cyan font-bold mr-1">[${src.id}]</span>
                             <span class="text-gray-300 hover:text-white">${src.title}</span>
                         </a>`;
                 });

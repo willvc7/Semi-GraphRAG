@@ -9,10 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from src.api.routes import router
+from src.api.security import ENVIRONMENT
 from src.utils.logger import CorrelationIdMiddleware, logger
 from src.indexer.engine import GraphIndexer
 
-ENVIRONMENT = os.getenv("APP_ENV", "development")
 ALLOWED_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:8888").split(",")
 
 # logger.add("logs/output.json", serialize=True)
@@ -56,8 +56,10 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # 3. CORS 安全防護
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS if ENVIRONMENT == "production" else ["*"],
-    allow_credentials=True,
+    # 只有明確的 development 才全開；staging 等其他值一律走白名單
+    allow_origins=["*"] if ENVIRONMENT == "development" else ALLOWED_ORIGINS,
+    # 本服務不使用 cookie；且萬用來源搭配 credentials 是危險組合
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 # =====================================================================
 # Pydantic Models
@@ -15,12 +15,15 @@ class SearchRequest(BaseModel):
         min_length=1, 
         max_length=500
     )
-    mode: Optional[str] = Field(
-        default=None, 
-        description="檢索模式 (e.g., 'local', 'global', 'hybrid')"
+    # 不開放 bypass：它跳過檢索直接問 LLM，回答不可能帶有可驗證的引用
+    mode: Optional[Literal["local", "global", "hybrid", "naive", "mix"]] = Field(
+        default=None,
+        description="檢索模式 (local / global / hybrid / naive / mix)"
     )
     top_k: Optional[int] = Field(
-        default=None, 
+        default=None,
+        ge=1,
+        le=200,
         description="檢索返回的 Top-K 區塊數量"
     )
     only_need_context: Optional[bool] = Field(

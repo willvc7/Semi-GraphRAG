@@ -10,6 +10,12 @@ services:
       - .:/app
     env_file:
       - .env
+    environment:
+      # 容器內的 localhost 是容器自己：Ollama（嵌入預設使用）跑在主機上，須經 host.docker.internal 連線
+      LLM_HOST: "http://host.docker.internal:11434"
+      EMBEDDING_HOST: "http://host.docker.internal:11434"
     extra_hosts:
-      - "host.docker.internal:host-gateway" 
-    restart: always
+      - "host.docker.internal:host-gateway"
+    # 設定錯誤（如 Ollama 未啟動、金鑰無效）時啟動會直接退出；
+    # always 會無限重啟洗版，改為失敗最多重試 3 次
+    restart: on-failure:3

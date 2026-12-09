@@ -52,6 +52,10 @@ class SearchService:
             )
 
         query_kwargs = {k: v for k, v in kwargs.items() if k != "query"}
+
+        if query_kwargs.get("only_need_context"):
+            return await self._retrieve_context_only(query_text, query_kwargs)
+
         max_retries = max(1, settings.llm.rag.max_retries)
         attempt = 0
         full_answer = ""
@@ -231,6 +235,22 @@ class SearchService:
             used_sources=used_sources,
             retrieved_but_unused=[]
         )
+
+    async def _retrieve_context_only(self, query_text: str, query_kwargs: dict) -> SearchResponse:
+        """only_need_context=True：只回傳檢索到的上下文，不呼叫 LLM 生成回答。
+
+        引用驗證是為了攔截 LLM 生成內容中的幻覺引用；上下文是檢索結果本身、不含任何生成的主張，
+        也不會有 References 區塊，若照常驗證必定失敗（舊行為：此參數一律回 500）。
+        """
+        context = await self.indexer.query(query_text, **query_kwargs)
+        if inspect.isasyncgen(context):
+            context = "".join([chunk async for chunk in context])
+        elif inspect.isgenerator(context):
+            context = "".join(context)
+        if not context or not str(context).strip():
+            raise HTTPException(status_code=404, detail="找不到與此問題相關的圖譜上下文。")
+        return SearchResponse(answer=str(context), used_sources=[], retrieved_but_unused=[])
+
 
 def get_search_service(
     doc_repo: DocumentRepository = Depends(get_document_repository),

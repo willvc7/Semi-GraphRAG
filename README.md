@@ -77,7 +77,7 @@ flowchart LR
 
 ## 快速開始
 
-**需求**：Python 3.10+、[uv](https://docs.astral.sh/uv/)、Gemini API key（或本地 Ollama）
+**需求**：Python 3.10+、[uv](https://docs.astral.sh/uv/)、Gemini API key（LLM）、本機 [Ollama](https://ollama.com/) 並已 `ollama pull bge-m3`（嵌入；未啟動時服務無法啟動）
 
 ```bash
 # 1. 安裝相依套件
@@ -93,7 +93,7 @@ uv run python -m src.ingestion.ontology_loader
 uv run python -m src.api.main
 ```
 
-也可以使用 Docker（依 `uv.lock` 安裝鎖定版本）：
+也可以使用 Docker（依 `uv.lock` 安裝鎖定版本）。Ollama 仍在主機上執行，`docker-compose.yml` 已透過 `LLM_HOST` / `EMBEDDING_HOST` 指向 `host.docker.internal`，不需修改 `settings.yaml`：
 
 ```bash
 docker compose run --rm lightrag-app python -m src.ingestion.ontology_loader
