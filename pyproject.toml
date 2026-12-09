@@ -20,4 +20,7 @@ dependencies = [
     "pandas>=2.3.3",
     "deep-translator>=1.11.4",
     "httpx>=0.28.1",
+    # LightRAG 的 ollama 模組只在 import 時用 pipmaster 動態安裝，不在其相依清單中；
+    # uv 建立的 venv 沒有 pip，容器內動態安裝必定失敗（嵌入走 Ollama，服務直接起不來），故明確宣告
+    "ollama>=0.6.5",
 ]
