@@ -24,28 +24,38 @@ class EntityMergeRequest(BaseModel):
     target_entity_data: Optional[Dict[str, Any]] = None
 
 
+async def _get_rag():
+    """取得已初始化的 LightRAG 實例。
+
+    不依賴 main.py lifespan 先初始化 singleton：TestClient、腳本或初始化失敗後重試時，
+    直接取 indexer.rag 會拿到 None。ensure_initialized() 已初始化時是 no-op。
+    """
+    indexer = GraphIndexer()
+    await indexer.ensure_initialized()
+    return indexer.rag
+
+
 # --- API 端點 ---
 
 @router.get("")
 async def list_all_entities():
     """取得 LightRAG 中所有的實體與屬性"""
     try:
-        indexer = GraphIndexer()
-        rag = indexer.rag
+        rag = await _get_rag()
 
-        all_entity_names = await rag.chunk_entity_relation_graph.get_all_labels()
-        entities_list = []
-
-        for name in all_entity_names:
-            node_data = await rag.chunk_entity_relation_graph.get_node(name)
-            if node_data:
-                entities_list.append({
-                    "name": name,
-                    "type": node_data.get("entity_type", "Unknown"),
-                    "description": node_data.get("description", ""),
-                    "source_id": node_data.get("source_id", "N/A"),
-                    "file_path": node_data.get("file_path", "N/A")
-                })
+        # 一次取回所有節點與屬性；舊版先取標籤再逐一 get_node，是 1 + N 次 I/O
+        all_nodes = await rag.chunk_entity_relation_graph.get_all_nodes()
+        entities_list = [
+            {
+                "name": node["id"],
+                "type": node.get("entity_type", "Unknown"),
+                "description": node.get("description", ""),
+                "source_id": node.get("source_id", "N/A"),
+                "file_path": node.get("file_path", "N/A"),
+            }
+            for node in all_nodes
+        ]
+        entities_list.sort(key=lambda e: e["name"])
         return {"status": "success", "data": entities_list}
     except Exception as e:
         logger.error(f"Failed to list entities: {e}", exc_info=True)
@@ -56,8 +66,7 @@ async def list_all_entities():
 async def edit_entity(request: EntityEditRequest):
     """編輯與重新命名實體"""
     try:
-        indexer = GraphIndexer()
-        rag = indexer.rag
+        rag = await _get_rag()
 
         result = await rag.aedit_entity(
             entity_name=request.entity_name,
@@ -78,8 +87,7 @@ async def edit_entity(request: EntityEditRequest):
 async def delete_entity(entity_name: str):
     """徹底刪除特定實體與其關聯的所有關係和向量"""
     try:
-        indexer = GraphIndexer()
-        rag = indexer.rag
+        rag = await _get_rag()
 
         # 優先嘗試異步刪除，否則降級使用同步刪除
         if hasattr(rag, "adelete_by_entity"):
@@ -99,8 +107,7 @@ async def delete_entity(entity_name: str):
 async def merge_entities(request: EntityMergeRequest):
     """合併實體"""
     try:
-        indexer = GraphIndexer()
-        rag = indexer.rag
+        rag = await _get_rag()
 
         result = await rag.amerge_entities(
             source_entities=request.source_entities,

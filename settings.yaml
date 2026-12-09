@@ -1,7 +1,7 @@
-# 爬蟲設定
-rightrag:
-  working_dir: "data/index_output/lightrag_workspace"
+# LightRAG workspace（Settings 的頂層欄位；同時匯出為 WORKING_DIR 環境變數）
+working_dir: "data/index_output/lightrag_workspace"
 
+# 爬蟲設定
 scrapers:
   rss_feeds:
     - "https://news.ltn.com.tw/rss/business.xml"
@@ -36,11 +36,8 @@ llm:
   max_async: 1
   timeout_seconds: 3000
   num_ctx: 32768 #16384
-  max_sources: 3
-  max_core_companies: 10
   temperature: 0.2
-  stream: False
-  
+
   embedding:
     # 嵌入改用本機 Ollama：Gemini free tier 嵌入每日僅 1000 次，整批重建要約 5 天；本機無配額限制。
     # 嵌入模型必須固定（記錄於 workspace/embedding_meta.json）：換模型須 reindex_workspace --fresh。
@@ -65,20 +62,13 @@ llm:
     max_relation_tokens: 8000
     max_total_tokens: 30000
     enable_rerank: False
-    history_turns: 3
     max_retries: 2   # 引用驗證失敗時清除快取並重新生成的總嘗試次數
 
 # 提示詞
+# 回答用的 system prompt 是 LightRAG 內建的（rag_response），這裡只能透過 user_prompt 追加指示。
 prompts:
   user_prompt: |
     在回答中，對於每個引用的事實，必須在相應的句子或段落末尾添加引用標籤，格式為 [n]，其中 n 對應結尾 References 部分的編號，編號對應的內容必須是【新聞URL】。
-  system_prompt: |
-    用繁體中文 (zh-TW)」」回答。  
-    回應格式：{response_type}  
-    額外指示：{user_prompt}  
-  
-    ---Context---  
-    {context_data}
 
   # 實體抽取規則已移到程式碼（此版 LightRAG 不讀取外部 prompt 檔，也解析不了 JSON 輸出）：
   #   - 類型/關係定義：src/indexer/schema.py（單一真實來源）

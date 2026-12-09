@@ -1,11 +1,22 @@
+from functools import partial
 from typing import List
 from lightrag import LightRAG, QueryParam
 from src.config.settings import settings
 from src.ingestion.models import SemiconductorDocument
 from src.utils.logger import logger, force_hijack_loggers
 
-from src.indexer.factory import create_lightrag_instance
+from src.indexer.factory import create_lightrag_instance, llm_generation_kwargs
 from src.indexer.cache_manager import LightRAGCacheManager
+
+# 前端「回答長度」→ LightRAG 原生 response_type（寫進回答提示詞的 {response_type}，也在查詢快取鍵裡，
+# 不同長度各自快取）。用提示詞控制篇幅而不是 max_output_tokens 硬截斷：截斷會切掉 [n] 引用與參考段落，
+# 讓引用驗證失敗並重試。
+RESPONSE_TYPES = {
+    "short": "Single Paragraph",
+    "bullets": "Bullet Points",
+    "detailed": "Multiple Paragraphs",
+}
+
 
 class GraphIndexer:
     """
@@ -203,6 +214,20 @@ class GraphIndexer:
                 max_total_tokens=rag_cfg.max_total_tokens,
             )
             
+            response_length = kwargs.pop("response_length", None)
+            if response_length:
+                param.response_type = RESPONSE_TYPES[response_length]
+
+            temperature = kwargs.pop("temperature", None)
+            if temperature is not None:
+                # 包住 rag.llm_model_func（已套用 max_async 限流）再覆寫生成參數，並發上限照樣有效。
+                # 查詢快取鍵不含溫度：同一題重問會直接用快取，不論溫度（刻意的取捨，換溫度只影響新問題）。
+                param.model_func = partial(
+                    self.rag.llm_model_func,
+                    _priority=5,  # 與 LightRAG 查詢預設的優先序相同
+                    **llm_generation_kwargs(settings.llm.provider.lower(), temperature),
+                )
+
             for key, value in kwargs.items():
                 if key not in ["mode", "only_need_context", "user_prompt"]:
                     setattr(param, key, value)

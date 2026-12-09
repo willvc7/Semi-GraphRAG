@@ -27,6 +27,13 @@
 - [cache_manager.py](../src/indexer/cache_manager.py) 只刪除 `query`、`keywords` 兩類、且原始 prompt 與該查詢完全相同的快取。
 - `extract`、`summary` 快取含新聞原文的抽取結果，絕不可因為一次查詢失敗而被清掉，否則重建時要重打 LLM。
 
+### 2-1. 回答長度用提示詞控制，不硬截斷
+
+- **問題**：前端原本有「字數上限 (Max Tokens)」和「溫度」兩個控制項，但都沒接到後端。直接把字數上限對應到 Gemini 的 `max_output_tokens` 會在句子中間切斷回答，切到 `[n]` 引用或參考段落時，上面的引用驗證會判定失敗並重試，設得越小越容易白白消耗配額。
+- **做法**：改成「回答長度」選項，對應 LightRAG 原生的 `response_type`（`Single Paragraph` / `Bullet Points` / `Multiple Paragraphs`）。它寫進回答提示詞，由 LLM 自己控制篇幅，引用不會被切掉；它也在查詢快取鍵裡，不同長度各自快取。
+- **溫度**：用 `QueryParam.model_func` 逐次覆寫生成參數，包在 LightRAG 已套用 `max_async` 限流的 `llm_model_func` 外層，並發上限照樣有效。
+- **取捨**：查詢快取鍵不含溫度，同一題換溫度重問會直接回傳快取。這是刻意的選擇：溫度只影響新問題，換來不必為了溫度清快取、多打 LLM。
+
 ---
 
 ## 二、資料正確性：圖譜要忠於原文
@@ -114,6 +121,7 @@
 - **Job 狀態持久化**（[job_service.py](../src/services/job_service.py)）：以先寫暫存檔再取代的方式原子寫入；重啟時把執行中的 job 標記為「interrupted by restart」，不會永遠顯示執行中。
   - 背景 task 由服務自行持有參考：event loop 只持有弱參考，未保存的 task 可能在執行中被回收。
 - **管理覆寫區分 `null` 與 `[]`**（[overrides.py](../src/config/overrides.py)）：`null` 表示沿用 settings.yaml，`[]` 表示使用者明確停用，兩者語意不同、不可混用。
+- **同批次去重**（[pipeline.py](../src/ingestion/pipeline.py)）：多個 RSS 來源常轉載同一篇。舊版只比對 `seen_urls`，但它要到 commit 才會更新，所以同一批次的重複 URL 會全部送進 LightRAG，也全部寫進 JSONL（實測語料 271 行、只有 257 個唯一 URL）。現在過濾端和寫入端都會逐筆去重。
 
 ---
 
@@ -147,6 +155,7 @@
 
 - **請求追蹤**：每行日誌都帶 correlation ID；背景擷取沿用觸發請求的 ID，可以從一次 API 呼叫追到整個擷取流程。
 - **配額噪音過濾**（[logger.py](../src/utils/logger.py)）：LightRAG 在配額耗盡時會大量重試並洗版，只過濾這類訊息，其他錯誤照常保留。
+- **設定打錯字會被指出來**（[settings.py](../src/config/settings.py)）：Pydantic 會靜默忽略多餘的鍵。曾經 `settings.yaml` 把 `lightrag:` 拼成 `rightrag:`，因為預設值剛好相同而沒被發現，改了路徑卻不會生效。現在載入時會逐層比對 model，對不存在的鍵發出警告。
 - **唯讀稽核工具**（[graph_audit.py](../src/tasks/graph_audit.py)）：不初始化 LightRAG、不呼叫 LLM，就能量測 schema 合規率、孤立節點、重複實體與語料覆蓋率，並輸出 JSON 供前後比較。
 - **Docker**：
   - 依 `uv.lock` 以 `--frozen` 安裝；虛擬環境放在 `/opt/venv`，避免被 bind-mount 蓋掉。

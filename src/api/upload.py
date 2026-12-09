@@ -73,13 +73,14 @@ def _validate_and_save_csv(filename: str, raw: bytes) -> str:
 
 @router.post("/upload", dependencies=[Depends(require_admin)])
 async def upload_csv(file: UploadFile = File(...)):
-    raw = await file.read()
-    save_path = _validate_and_save_csv(file.filename or "", raw)
-
-    # 快速失敗：若目前沒有 seed entities，共現過濾必然無法執行
+    # 快速失敗：若目前沒有 seed entities，共現過濾必然無法執行。
+    # 必須在存檔前檢查，否則每次失敗都在 data/uploads/ 留下孤兒檔。
     seed_entities = settings.ontology.get("seed_entities", [])
     if not seed_entities:
         raise HTTPException(status_code=400, detail="目前沒有 seed entities，無法執行共現過濾")
+
+    raw = await file.read()
+    save_path = _validate_and_save_csv(file.filename or "", raw)
 
     async def _run(job_id: str) -> dict:
         return await run_ingestion_pipeline(

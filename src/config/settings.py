@@ -25,28 +25,42 @@ class RagConfig(BaseModel):
     max_relation_tokens: int = 8000
     max_total_tokens: int = 30000
     enable_rerank: bool = False
-    history_turns: int = 3
     max_retries: int = 2
 
 class LLMConfig(BaseModel):
     provider: str
     host: str
     model: str
-    max_async: int = 1
+    max_async: int = 1  # LLM 並發上限（LightRAG 以 llm_model_max_async 控制，Gemini/Ollama 皆適用）
     timeout_seconds: int = 3000
     num_ctx: int = 8192
-    max_sources: int = 3
-    max_core_companies: int = 10
     temperature: float = 0
-    stream: bool = False
 
-    embedding: EmbeddingConfig 
+    embedding: EmbeddingConfig
     rag: RagConfig
 
 class PromptConfig(BaseModel):
-    system_prompt: str
     user_prompt: str
-    entity_resolution: str
+    entity_resolution: str = ""
+
+
+def _warn_unknown_keys(data: dict, model: type[BaseModel], path: str = "") -> None:
+    """settings.yaml 出現 model 沒有定義的鍵時發出警告。
+
+    Settings 與子模型都會靜默忽略多餘的鍵（extra="ignore"），打錯字（例如曾經的
+    `rightrag:`）或殘留已移除的設定會「看起來有設、實際沒生效」，所以載入時主動指出。
+    """
+    if not isinstance(data, dict):
+        return
+    for key, value in data.items():
+        field = model.model_fields.get(key)
+        full_key = f"{path}{key}"
+        if field is None:
+            logger.warning(f"[Settings] settings.yaml 的 `{full_key}` 不是有效設定，已忽略（拼字錯誤或已移除的設定？）")
+            continue
+        annotation = field.annotation
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            _warn_unknown_keys(value, annotation, f"{full_key}.")
 
 def _apply_host_env_overrides(yaml_data: dict) -> None:
     """以環境變數覆寫 Ollama 位址。
@@ -86,6 +100,7 @@ class Settings(BaseSettings):
         with open(yaml_path, "r", encoding="utf-8") as f:
             yaml_data = yaml.safe_load(f)
         _apply_host_env_overrides(yaml_data)
+        _warn_unknown_keys(yaml_data, cls)
         return cls(**yaml_data)
     
     def model_post_init(self, __context):

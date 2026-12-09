@@ -137,22 +137,29 @@
                                 <option value="global">Global</option>
                             </select>
                         </div>
-                        
-                        <!-- 2. 創意度 (Temperature) -->
+
+                        <!-- 2. 回答長度：對應 LightRAG response_type（提示詞控制篇幅，不硬截斷，引用不會被切掉） -->
                         <div class="flex items-center justify-between text-xs text-gray-400">
-                            <span>創意度 (Temperature)</span>
-                            <div class="flex items-center gap-2">
-                                <input type="range" id="param-temp" min="0" max="1" step="0.1" value="0.7" 
-                                    class="w-24 h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-tech-cyan focus:outline-none">
-                                <span class="text-tech-cyan font-mono w-6 text-right" id="temp-val">0.7</span>
-                            </div>
+                            <span>回答長度</span>
+                            <select id="responseLength" class="w-24 bg-gray-800 border border-gray-600 rounded px-1.5 py-0.5 text-tech-cyan outline-none focus:border-tech-cyan text-xs cursor-pointer transition-colors hover:bg-gray-750">
+                                <option value="">預設</option>
+                                <option value="short">簡短一段</option>
+                                <option value="bullets">條列重點</option>
+                                <option value="detailed">多段詳述</option>
+                            </select>
                         </div>
-                        
-                        <!-- 3. 字數上限 (Max Tokens) -->
-                        <div class="flex items-center justify-between text-xs text-gray-400">
-                            <span>字數上限 (Max Tokens)</span>
-                            <input type="number" id="param-tokens" min="256" max="4096" step="128" value="2048" 
-                                class="w-24 bg-gray-800 border border-gray-600 rounded px-1.5 py-0.5 text-right text-tech-cyan outline-none focus:border-tech-cyan text-xs font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+
+                        <!-- 3. 創意度：未勾選時用 settings.yaml 的 llm.temperature；同一題已有快取時直接回傳快取 -->
+                        <div class="flex items-center justify-between text-xs text-gray-400" title="只影響新問題：同一題重問會直接回傳快取的回答">
+                            <label class="flex items-center gap-1.5 cursor-pointer">
+                                <input type="checkbox" id="tempEnabled" class="accent-tech-cyan cursor-pointer">
+                                <span>創意度 (Temperature)</span>
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <input type="range" id="param-temp" min="0" max="1" step="0.1" value="0.2" disabled
+                                    class="w-24 h-1 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-tech-cyan focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed">
+                                <span class="text-tech-cyan font-mono w-6 text-right" id="temp-val">預設</span>
+                            </div>
                         </div>
                     </div>
                 </div>

@@ -13,12 +13,23 @@ export function initChatView() {
     const resultsArea = document.getElementById('resultsArea');
     const answerContent = document.getElementById('answerContent');
 
-    // === 參數設定與滑桿相關 DOM 元素 ===
+    // === 參數設定區 DOM 元素 ===
     const toggleSettingsBtn = document.getElementById('toggle-settings-btn');
     const settingsContent = document.getElementById('settings-content');
     const settingsArrow = document.getElementById('settings-arrow');
+    const responseLengthSelect = document.getElementById('responseLength');
+    const tempEnabled = document.getElementById('tempEnabled');
     const tempSlider = document.getElementById('param-temp');
     const tempVal = document.getElementById('temp-val');
+
+    // 未勾選 = 不送 temperature，由後端用 settings.yaml 的 llm.temperature
+    function syncTempDisplay() {
+        tempSlider.disabled = !tempEnabled.checked;
+        tempVal.textContent = tempEnabled.checked ? Number(tempSlider.value).toFixed(1) : '預設';
+    }
+    tempEnabled.addEventListener('change', syncTempDisplay);
+    tempSlider.addEventListener('input', syncTempDisplay);
+    syncTempDisplay();
 
     function showError(msg) {
         console.error(msg);
@@ -48,6 +59,12 @@ export function initChatView() {
             const searchModeSelect = document.getElementById('searchMode');
             if (searchModeSelect.value) {
                 options.mode = searchModeSelect.value;
+            }
+            if (responseLengthSelect.value) {
+                options.response_length = responseLengthSelect.value;
+            }
+            if (tempEnabled.checked) {
+                options.temperature = Number(tempSlider.value);
             }
 
             const data = await api.search({ query, ...options });
@@ -132,13 +149,6 @@ export function initChatView() {
                 settingsContent.style.opacity = '1';
                 settingsArrow.classList.add('rotate-180');
             }
-        });
-    }
-
-    // 創意度滑桿即時更新事件
-    if (tempSlider && tempVal) {
-        tempSlider.addEventListener('input', (e) => {
-            tempVal.textContent = e.target.value;
         });
     }
 }

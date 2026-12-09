@@ -2,13 +2,40 @@ import csv
 import uuid
 import os
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from src.ingestion.scrapers.base import BaseScraper
 from src.ingestion.models import SemiconductorDocument
 from src.utils.logger import logger
 
 REQUIRED_CSV_COLUMNS = ["title", "summary", "link", "published_at"]
+
+# fromisoformat 無法解析時的備援格式（斜線日期；strptime 的 %m/%d 也接受單位數月日，如 2026/4/6）
+_FALLBACK_DATE_FORMATS = (
+    "%Y/%m/%d",
+    "%Y/%m/%d %H:%M",
+    "%Y/%m/%d %H:%M:%S",
+)
+
+
+def parse_published_at(value: str) -> Optional[datetime]:
+    """解析 CSV 的 published_at；無法解析時回傳 None。
+
+    舊版只吃 %Y/%m/%d 與 %Y-%m-%d，`2026-04-16T00:00:00`（processed_docs.jsonl 自己的格式）
+    或 `2026-04-16 08:30` 會被整列丟棄，使用者只會在日誌看到 warning。
+    fromisoformat（Python 3.11+）涵蓋日期、日期時間、空白或 T 分隔、Z 與時區位移。
+    """
+    value = value.strip()
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        pass
+    for fmt in _FALLBACK_DATE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+    return None
 
 class CsvScraper(BaseScraper):
     def __init__(self, file_paths: List[str], source_type: str = "local_csv"):
@@ -73,16 +100,12 @@ class CsvScraper(BaseScraper):
                                 self._skip_row(row_idx, file_path, "published_at 為空")
                                 continue
 
-                            try:
-                                dt = datetime.strptime(published_at, "%Y/%m/%d")
-                            except ValueError:
-                                try:
-                                    dt = datetime.strptime(published_at, "%Y-%m-%d")
-                                except ValueError:
-                                    self._skip_row(
-                                        row_idx, file_path, f"published_at 格式無法解析: {published_at}"
-                                    )
-                                    continue
+                            dt = parse_published_at(published_at)
+                            if dt is None:
+                                self._skip_row(
+                                    row_idx, file_path, f"published_at 格式無法解析: {published_at}"
+                                )
+                                continue
                             published_at = dt.isoformat()
 
                             doc = SemiconductorDocument(

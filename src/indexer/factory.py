@@ -14,39 +14,49 @@ def _gemini_api_key() -> str | None:
     return getattr(settings.llm, "api_key", None) or os.getenv("GEMINI_API_KEY")
 
 
+def llm_generation_kwargs(provider: str, temperature: float) -> dict:
+    """依 provider 組出帶溫度的 LLM 呼叫參數。
+
+    建立 LightRAG 時當作 llm_model_kwargs，單次查詢要換溫度時也用它覆寫（同名 kwargs 會取代整個 dict，
+    所以 Ollama 的 options 必須連 num_ctx 一起給）。
+    """
+    if provider == "gemini":
+        # Gemini 介面只認 generation_config；寫在 options（Ollama 的格式）會被 **_ 靜默丟棄
+        return {"generation_config": {"temperature": temperature}}
+    if provider == "ollama":
+        return {"options": {"num_ctx": settings.llm.num_ctx, "temperature": temperature}}
+    raise ValueError(f"尚未支援的 LLM Provider: {provider}")
+
+
 def _build_llm(provider: str):
     """依 settings.llm.provider 建立 LLM 函式與其參數（與嵌入的 provider 各自獨立）。"""
     if provider == "gemini":
         from lightrag.llm.gemini import gemini_model_complete
-        import asyncio
-        gemini_semaphore = asyncio.Semaphore(1)
 
+        # 不另加 semaphore：LightRAG 已用 priority_limit_async_func_call(llm_model_max_async)
+        # 包住 llm_model_func，並發上限統一由 settings.llm.max_async 控制。
+        # 舊版在這裡寫死 Semaphore(1)，讓 max_async 調高也不會生效。
         async def gemini_llm_func(
             prompt, system_prompt=None, history_messages=None, keyword_extraction=False, **kwargs
         ) -> str:
-            async with gemini_semaphore:
-                return await gemini_model_complete(
-                    prompt,
-                    system_prompt=system_prompt,
-                    history_messages=history_messages or [],
-                    # 必須轉傳：LightRAG 關鍵字抽取以此啟用 Gemini 的 JSON 回應模式
-                    keyword_extraction=keyword_extraction,
-                    api_key=_gemini_api_key(),
-                    model_name=settings.llm.model,
-                    **kwargs
-                )
+            return await gemini_model_complete(
+                prompt,
+                system_prompt=system_prompt,
+                history_messages=history_messages or [],
+                # 必須轉傳：LightRAG 關鍵字抽取以此啟用 Gemini 的 JSON 回應模式
+                keyword_extraction=keyword_extraction,
+                api_key=_gemini_api_key(),
+                model_name=settings.llm.model,
+                **kwargs
+            )
 
-        # Gemini 介面只認 generation_config；寫在 options（Ollama 的格式）會被 **_ 靜默丟棄
-        return gemini_llm_func, {"generation_config": {"temperature": settings.llm.temperature}}
+        return gemini_llm_func, llm_generation_kwargs(provider, settings.llm.temperature)
 
     if provider == "ollama":
         from lightrag.llm.ollama import ollama_model_complete
         return ollama_model_complete, {
             "host": settings.llm.host,
-            "options": {
-                "num_ctx": settings.llm.num_ctx,
-                "temperature": settings.llm.temperature,
-            },
+            **llm_generation_kwargs(provider, settings.llm.temperature),
         }
 
     raise ValueError(f"尚未支援的 LLM Provider: {provider}")

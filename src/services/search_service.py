@@ -233,7 +233,6 @@ class SearchService:
         return SearchResponse(
             answer=final_text_body,
             used_sources=used_sources,
-            retrieved_but_unused=[]
         )
 
     async def _retrieve_context_only(self, query_text: str, query_kwargs: dict) -> SearchResponse:
@@ -249,7 +248,7 @@ class SearchService:
             context = "".join(context)
         if not context or not str(context).strip():
             raise HTTPException(status_code=404, detail="找不到與此問題相關的圖譜上下文。")
-        return SearchResponse(answer=str(context), used_sources=[], retrieved_but_unused=[])
+        return SearchResponse(answer=str(context), used_sources=[])
 
 
 def get_search_service(

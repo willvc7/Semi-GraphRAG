@@ -30,6 +30,17 @@ class SearchRequest(BaseModel):
         default=None, 
         description="是否僅返回上下文，不調用 LLM 生成回答"
     )
+    # 只影響尚未快取的問題：查詢快取鍵不含溫度，同一題重問會直接回傳快取
+    temperature: Optional[float] = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="生成溫度（0–1）；未指定時用 settings.yaml 的 llm.temperature。同一題已有快取時不重新生成"
+    )
+    response_length: Optional[Literal["short", "bullets", "detailed"]] = Field(
+        default=None,
+        description="回答長度：short=單段簡答、bullets=條列重點、detailed=多段落（LightRAG 預設）"
+    )
 
 class SourceItem(BaseModel):
     citation_id: int
@@ -40,7 +51,6 @@ class SourceItem(BaseModel):
 class SearchResponse(BaseModel):
     answer: str
     used_sources: List[SourceItem] = []
-    retrieved_but_unused: List[SourceItem] = []
 
 class IngestRequest(BaseModel):
     source_type: str = Field(default="rss")
