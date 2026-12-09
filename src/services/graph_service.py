@@ -5,9 +5,11 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 from src.utils.logger import logger
 from src.query.duckdb_impl import DuckDBRepository
+from src.indexer.relation_direction import DirectionIndex, load_direction_index
 from src.indexer.schema import LEGACY_TYPE_MAP, relation_type_of, relation_types_of
 
 DYNAMIC_GRAPH_PATH = os.getenv("DYNAMIC_GRAPH_PATH", "data/index_output/lightrag_workspace/graph_chunk_entity_relation.graphml")
+WORKSPACE_DIR = os.path.dirname(DYNAMIC_GRAPH_PATH)
 
 def normalize_id(raw_id: Any) -> str:
     if raw_id is None:
@@ -115,25 +117,56 @@ class GraphService:
                             "group": "dynamic"
                         }
                 
-                # 處理連線關係，也要進行 ID 對齊
-                for u, v, data in G.edges(data=True):
-                    clean_u = normalize_id(u)
-                    clean_v = normalize_id(v)
-                    
+                # graphml 的 source/target 只是 LightRAG 排序後的字母順序，方向要另外從原始抽取輸出還原
+                try:
+                    direction_index = await load_direction_index(WORKSPACE_DIR, list(G.nodes))
+                except Exception:
+                    logger.warning("無法還原關係方向，本次匯出的動態關係一律視為無方向", exc_info=True)
+                    direction_index = DirectionIndex(votes={})
+
+                def to_db_id(name: str) -> str:
                     # 將連線的兩端轉換成 DB 標準 ID (如將 '世界先進' 轉為 '5347.TW')
-                    target_u = name_to_id_map.get(clean_u) or clean_u
-                    target_v = name_to_id_map.get(clean_v) or clean_v
-                    
-                    if target_u in nodes_dict and target_v in nodes_dict:
-                        keywords = data.get("keywords", "dynamic_relation")
-                        links.append({
-                            "source": target_u,
-                            "target": target_v,
-                            "type": keywords,
-                            # schema 關係類型（SUPPLIES_TO…），供前端篩選/著色；同一條邊可能有多個
-                            "relation": relation_type_of(keywords),
-                            "relations": relation_types_of(keywords),
-                        })
+                    clean = normalize_id(name)
+                    return name_to_id_map.get(clean) or clean
+
+                directed_count = 0
+                for u, v, data in G.edges(data=True):
+                    target_u, target_v = to_db_id(u), to_db_id(v)
+                    if target_u not in nodes_dict or target_v not in nodes_dict:
+                        continue
+
+                    keywords = data.get("keywords", "dynamic_relation")
+                    relation = relation_type_of(keywords)
+                    relations = relation_types_of(keywords)
+
+                    # 同一條邊可能有多種關係，各自的方向不一定相同（A SUPPLIES_TO B、B DEPENDS_ON A）
+                    directions = []
+                    for rel in relations:
+                        oriented = direction_index.direction(u, v, rel)
+                        if oriented:
+                            directions.append({
+                                "relation": rel,
+                                "source": to_db_id(oriented[0]),
+                                "target": to_db_id(oriented[1]),
+                            })
+
+                    # 邊的 source/target 依主要關係類型的方向；方向未知（或對稱關係）時維持原順序且 directed=False
+                    primary = next((d for d in directions if d["relation"] == relation), None)
+                    if primary:
+                        target_u, target_v = primary["source"], primary["target"]
+                        directed_count += 1
+
+                    links.append({
+                        "source": target_u,
+                        "target": target_v,
+                        "type": keywords,
+                        # schema 關係類型（SUPPLIES_TO…），供前端篩選/著色；同一條邊可能有多個
+                        "relation": relation,
+                        "relations": relations,
+                        "directed": primary is not None,
+                        "directions": directions,
+                    })
+                logger.info(f"關係方向：{directed_count}/{G.number_of_edges()} 條動態關係已還原方向")
                         
             final_nodes = list(nodes_dict.values())
             logger.info(f"Exported {len(final_nodes)} nodes and {len(links)} links")

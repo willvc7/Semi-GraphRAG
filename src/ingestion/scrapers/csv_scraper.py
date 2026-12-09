@@ -36,7 +36,10 @@ class CsvScraper(BaseScraper):
             try:
                 with open(file_path, mode='r', encoding='utf-8-sig') as f:
                     reader = csv.DictReader(f)
-                    fieldnames = [name.strip() for name in (reader.fieldnames or [])]
+                    # 標頭常寫成 "title, summary, ..."（逗號後有空格）：檢查與取值必須用同一組去空白的欄名，
+                    # 否則檢查會通過、row.get('summary') 卻永遠取不到值，整份檔案被默默丟棄
+                    fieldnames = [(name or "").strip() for name in (reader.fieldnames or [])]
+                    reader.fieldnames = fieldnames
                     missing = [col for col in REQUIRED_CSV_COLUMNS if col not in fieldnames]
                     if missing:
                         logger.error(
@@ -48,10 +51,11 @@ class CsvScraper(BaseScraper):
                     
                     for row_idx, row in enumerate(reader, start=1):
                         try:
-                            title = row.get('title', '').strip()
-                            summary = row.get('summary', '').strip()
-                            link = row.get('link', '').strip()
-                            published_at = row.get('published_at', '').strip()
+                            # 欄位數不足的列，缺的欄位值為 None
+                            title = (row.get('title') or '').strip()
+                            summary = (row.get('summary') or '').strip()
+                            link = (row.get('link') or '').strip()
+                            published_at = (row.get('published_at') or '').strip()
 
                             if not title:
                                 self._skip_row(row_idx, file_path, "title 為空")

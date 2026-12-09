@@ -4,8 +4,9 @@ import os
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 
+from src.api.security import require_admin
 from src.tasks.ingest import run_ingestion_pipeline
 from src.services.job_service import job_service
 from src.ingestion.scrapers.csv_scraper import REQUIRED_CSV_COLUMNS
@@ -42,9 +43,10 @@ def _validate_and_save_csv(filename: str, raw: bytes) -> str:
         raise HTTPException(status_code=400, detail="僅接受 UTF-8 編碼的 CSV 檔案（可含 BOM）")
 
     reader = csv.DictReader(io.StringIO(text))
-    fieldnames = reader.fieldnames or []
-    stripped = [name.strip() for name in fieldnames]
-    missing = [col for col in REQUIRED_CSV_COLUMNS if col not in stripped]
+    # 以去空白後的欄名寫回，讀取端（CsvScraper）才能用 'summary' 等名稱取到值
+    fieldnames = [(name or "").strip() for name in (reader.fieldnames or [])]
+    reader.fieldnames = fieldnames
+    missing = [col for col in REQUIRED_CSV_COLUMNS if col not in fieldnames]
     if missing:
         raise HTTPException(
             status_code=400,
@@ -69,7 +71,7 @@ def _validate_and_save_csv(filename: str, raw: bytes) -> str:
     return save_path
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(require_admin)])
 async def upload_csv(file: UploadFile = File(...)):
     raw = await file.read()
     save_path = _validate_and_save_csv(file.filename or "", raw)

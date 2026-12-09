@@ -54,6 +54,13 @@ class DuckDBRepository(DataRepository):
         return result.to_dict('records')
 
     def search_entities(self, keyword: str) -> List[Dict[str, Any]]:
-        query = f"SELECT * FROM Entities WHERE name LIKE '%{keyword}%' OR entity_id LIKE '%{keyword}%'"
-        result = self.conn.execute(query).fetchdf()
+        # 參數化查詢：keyword 不拼進 SQL 字串（防 SQL injection）；
+        # 並跳脫 LIKE 萬用字元，讓使用者輸入的 % 與 _ 以字面比對
+        escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        result = self.conn.execute(
+            "SELECT * FROM Entities "
+            "WHERE name LIKE ? ESCAPE '\\' OR entity_id LIKE ? ESCAPE '\\'",
+            [pattern, pattern],
+        ).fetchdf()
         return result.to_dict('records')

@@ -69,6 +69,11 @@ async def _run_pipeline_locked(
         await indexer_instance.ingest_documents(valid_docs)
         submitted = len(valid_docs)
         logger.success(f"Successfully submitted {submitted} documents.")
+        # 提交成功就立刻寫入 seen_urls / processed_docs.jsonl（checkpoint）。
+        # 不可延到續傳/正規化之後：resume_stuck_docs 失敗會拋例外，若 commit 排在後面，
+        # 文件已進 LightRAG 卻不在 processed_docs.jsonl，引用這些文件的回答會全部驗證失敗。
+        # 若在此之前中斷，下次執行會重新提交，不會永久遺失。
+        pipeline.commit(valid_docs)
     else:
         logger.warning("No valid documents after ETL processing")
 
@@ -82,10 +87,6 @@ async def _run_pipeline_locked(
             await indexer_instance.normalize_graph()
         except Exception:
             logger.warning("Graph normalization failed; ingestion result is unaffected", exc_info=True)
-
-    # 只有 LightRAG 提交成功後才寫入 seen_urls / processed_docs.jsonl
-    # 如此一來，若在此處之前中斷，下次執行會重新提交，不會永久遺失
-    pipeline.commit(valid_docs)
 
     await _report_progress(job_id, stage="done", parsed=len(raw_docs), valid=submitted, resumed=resumed)
     return {"status": "success", "parsed": len(raw_docs), "valid": submitted, "resumed": resumed}

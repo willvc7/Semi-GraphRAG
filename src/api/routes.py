@@ -4,6 +4,7 @@ from src.api.entities import router as entities_router
 from src.api.upload import router as upload_router
 from src.api.admin import router as admin_router
 from src.api.models import SearchRequest, SearchResponse, IngestRequest
+from src.api.security import require_admin
 from src.services.search_service import SearchService, get_search_service
 from src.tasks.ingest import run_ingestion_pipeline
 from src.services.job_service import job_service
@@ -37,7 +38,7 @@ async def export_graph(
     return await graph_service.export_hybrid_graph(mode=mode, top_companies=top_companies)
 
 
-@router.post("/ingest/trigger")
+@router.post("/ingest/trigger", dependencies=[Depends(require_admin)])
 async def trigger_ingest(
     request: IngestRequest
 ):

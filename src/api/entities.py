@@ -1,12 +1,14 @@
-import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Dict, Any, List, Optional
 
+from src.api.security import require_admin
 from src.indexer.engine import GraphIndexer
+from src.utils.logger import logger
 
-logger = logging.getLogger("semiconductor_api")
 router = APIRouter(prefix="/entities", tags=["Entities"])
+
+# 例外內容（檔案路徑、儲存層細節）只寫進日誌，回應只給通用訊息，與全域錯誤處理一致
 
 # --- Pydantic 請求模型 ---
 class EntityEditRequest(BaseModel):
@@ -30,10 +32,10 @@ async def list_all_entities():
     try:
         indexer = GraphIndexer()
         rag = indexer.rag
-        
+
         all_entity_names = await rag.chunk_entity_relation_graph.get_all_labels()
         entities_list = []
-        
+
         for name in all_entity_names:
             node_data = await rag.chunk_entity_relation_graph.get_node(name)
             if node_data:
@@ -47,16 +49,16 @@ async def list_all_entities():
         return {"status": "success", "data": entities_list}
     except Exception as e:
         logger.error(f"Failed to list entities: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"無法取得實體列表: {str(e)}")
+        raise HTTPException(status_code=500, detail="無法取得實體列表，請查看伺服器日誌。")
 
 
-@router.post("/edit")
+@router.post("/edit", dependencies=[Depends(require_admin)])
 async def edit_entity(request: EntityEditRequest):
     """編輯與重新命名實體"""
     try:
         indexer = GraphIndexer()
         rag = indexer.rag
-        
+
         result = await rag.aedit_entity(
             entity_name=request.entity_name,
             updated_data=request.updated_data,
@@ -64,37 +66,42 @@ async def edit_entity(request: EntityEditRequest):
             allow_merge=request.allow_merge
         )
         return {"status": "success", "data": result}
+    except ValueError as e:
+        # LightRAG 以 ValueError 回報使用者可修正的錯誤（實體不存在、名稱衝突），訊息可安全回傳
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to edit entity {request.entity_name}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"更新與重新命名失敗: {str(e)}")
+        raise HTTPException(status_code=500, detail="更新與重新命名失敗，請查看伺服器日誌。")
 
 
-@router.delete("/{entity_name}")
+@router.delete("/{entity_name}", dependencies=[Depends(require_admin)])
 async def delete_entity(entity_name: str):
     """徹底刪除特定實體與其關聯的所有關係和向量"""
     try:
         indexer = GraphIndexer()
         rag = indexer.rag
-        
+
         # 優先嘗試異步刪除，否則降級使用同步刪除
         if hasattr(rag, "adelete_by_entity"):
             await rag.adelete_by_entity(entity_name)
         else:
             rag.delete_by_entity(entity_name)
-            
+
         return {"status": "success", "message": f"Entity '{entity_name}' deleted successfully."}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to delete entity {entity_name}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"刪除失敗: {str(e)}")
+        raise HTTPException(status_code=500, detail="刪除失敗，請查看伺服器日誌。")
 
 
-@router.post("/merge")
+@router.post("/merge", dependencies=[Depends(require_admin)])
 async def merge_entities(request: EntityMergeRequest):
     """合併實體"""
     try:
         indexer = GraphIndexer()
         rag = indexer.rag
-        
+
         result = await rag.amerge_entities(
             source_entities=request.source_entities,
             target_entity=request.target_entity,
@@ -102,6 +109,8 @@ async def merge_entities(request: EntityMergeRequest):
             target_entity_data=request.target_entity_data
         )
         return {"status": "success", "data": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to merge entities: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"合併失敗: {str(e)}")
+        raise HTTPException(status_code=500, detail="合併失敗，請查看伺服器日誌。")

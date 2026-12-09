@@ -48,6 +48,20 @@ class PromptConfig(BaseModel):
     user_prompt: str
     entity_resolution: str
 
+def _apply_host_env_overrides(yaml_data: dict) -> None:
+    """以環境變數覆寫 Ollama 位址。
+
+    settings.yaml 的 host 是本機開發用的 localhost；容器內的 localhost 是容器自己，
+    連不到主機上的 Ollama（嵌入預設走 Ollama，連不到就無法啟動）。
+    docker-compose 以 LLM_HOST / EMBEDDING_HOST 指到 host.docker.internal，不必改 yaml。
+    """
+    llm = yaml_data.setdefault("llm", {})
+    if os.getenv("LLM_HOST"):
+        llm["host"] = os.environ["LLM_HOST"]
+    if os.getenv("EMBEDDING_HOST"):
+        llm.setdefault("embedding", {})["host"] = os.environ["EMBEDDING_HOST"]
+
+
 # --- 主配置類別 ---
 class Settings(BaseSettings):
     working_dir: str= "data/index_output/lightrag_workspace"
@@ -71,6 +85,7 @@ class Settings(BaseSettings):
     def load(cls, yaml_path: str = "settings.yaml"):
         with open(yaml_path, "r", encoding="utf-8") as f:
             yaml_data = yaml.safe_load(f)
+        _apply_host_env_overrides(yaml_data)
         return cls(**yaml_data)
     
     def model_post_init(self, __context):

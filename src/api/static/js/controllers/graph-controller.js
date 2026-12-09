@@ -5,6 +5,7 @@
 import { api } from '../core/api-client.js';
 import { store } from '../core/store.js';
 import { PANEL_WIDTHS } from '../config.js';
+import { escapeHtml } from '../core/ui-utils.js';
 
 let myGraph = null;
 let isAutoRotating = true;
@@ -326,7 +327,13 @@ export const GraphController = {
                         return new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
                     }
                 })
-                .nodeLabel(node => node.name)
+                // 3d-force-graph 以 innerHTML 顯示 label；名稱來自 LLM 對新聞的抽取，必須跳脫
+                .nodeLabel(node => escapeHtml(node.name))
+                // 有向關係（後端已從原始抽取輸出還原方向）畫箭頭；對稱或方向未知的關係不畫
+                // 箭頭放在連線中段：自訂節點球體不在 nodeVal 計算內，放在終點會被目標節點吞掉
+                .linkDirectionalArrowLength(link => (link.directed ? 5 : 0))
+                .linkDirectionalArrowRelPos(0.5)
+                .linkLabel(link => escapeHtml((link.relations && link.relations.length ? link.relations.join(', ') : link.type) || ''))
                 .linkColor(() => 'rgba(100, 200, 255, 0.5)')
                 .linkWidth(() => 1.0)
                 .backgroundColor('#020408');

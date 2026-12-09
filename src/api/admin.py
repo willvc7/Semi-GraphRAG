@@ -8,9 +8,10 @@ import os
 from typing import List, Optional
 
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from src.api.security import require_admin
 from src.config.overrides import AdminOverrides, apply_overrides_to_settings
 from src.config.settings import settings
 from src.ingestion.ontology_loader import OntologyLoader
@@ -130,7 +131,7 @@ def get_admin_config():
     return _build_config_payload()
 
 
-@router.put("/config")
+@router.put("/config", dependencies=[Depends(require_admin)])
 def update_admin_config(request: AdminConfigUpdate):
     """更新來源設定 / seed 覆寫，並同步進記憶體 settings。"""
     overrides = AdminOverrides()
@@ -157,7 +158,7 @@ def update_admin_config(request: AdminConfigUpdate):
     return {"status": "success", "data": _build_config_payload()}
 
 
-@router.post("/ontology/reload")
+@router.post("/ontology/reload", dependencies=[Depends(require_admin)])
 def reload_ontology():
     """重新載入 static_ontology.json 至 DuckDB（INSERT OR IGNORE，冪等）。"""
     try:
@@ -168,4 +169,5 @@ def reload_ontology():
         return {"status": "success", "message": "靜態 ontology 已重新載入 DuckDB。"}
     except Exception as e:
         logger.error(f"Failed to reload ontology: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"ontology 重載失敗: {str(e)}")
+        # 例外內容（檔案路徑、SQL）只寫進日誌，不回給前端
+        raise HTTPException(status_code=500, detail="ontology 重載失敗，請查看伺服器日誌。")

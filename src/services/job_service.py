@@ -3,7 +3,7 @@ import json
 import os
 import time
 import uuid
-from typing import Awaitable, Callable, Dict, List, Optional
+from typing import Awaitable, Callable, Dict, List, Optional, Set
 
 from src.config.settings import settings
 from src.utils.logger import logger
@@ -88,6 +88,8 @@ class JobService:
     def __init__(self):
         self._jobs: Dict[str, JobRecord] = {}
         self._lock = asyncio.Lock()
+        # event loop 對 task 只持有弱參考：不自己保存的話，執行中的擷取 task 可能被 GC 回收而無聲中斷
+        self._tasks: Set[asyncio.Task] = set()
         self._load()
 
     def _load(self):
@@ -138,7 +140,9 @@ class JobService:
                 oldest = sorted(self._jobs.values(), key=lambda r: r.created_at)
                 for old in oldest[: len(self._jobs) - self.MAX_JOBS]:
                     self._jobs.pop(old.job_id, None)
-        asyncio.create_task(self._run(record, coro_factory))
+        task = asyncio.create_task(self._run(record, coro_factory))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
         self._persist()
         return job_id
 
