@@ -12,6 +12,7 @@ class EmbeddingConfig(BaseModel):
     model: str
     dim: int
     max_token_size: int = 8192
+    host: str | None = None  # Ollama 嵌入服務位址；未設定時沿用 llm.host
 
 class RagConfig(BaseModel):
     mode: str = "hybrid"
@@ -84,29 +85,6 @@ class Settings(BaseSettings):
 
 settings = Settings.load()
 
-def _inject_db_entities_to_settings():
-    try:
-        from src.query.duckdb_impl import DuckDBRepository
-        if not os.path.exists(settings.DB_PATH):
-            return
-            
-        repo = DuckDBRepository()
-        db_nodes = repo.get_nodes()
-        
-        db_entity_names = [n["name"] for n in db_nodes if n.get("name")]
-        
-        existing_seeds = settings.ontology.get("seed_entities", [])
-        
-        combined_seeds = sorted(list(set(existing_seeds + db_entity_names)))
-        
-        settings.ontology["seed_entities"] = combined_seeds
-        
-        logger.info(f"[Settings] 成功從 DuckDB 載入並整合 {len(combined_seeds)} 個 seed_entities！")
-        
-    except Exception as e:
-        logger.info(f"[Settings] 無法從 DuckDB 抓取實體名稱，將僅使用 YAML 預設值。錯誤訊息: {e}")
-
-_inject_db_entities_to_settings()
-
-# 套用管理中心 runtime 覆寫（資料來源 / seed 實體）
+# 套用管理中心 runtime 覆寫（資料來源），並以 YAML + DuckDB 實體名稱 + 自訂 seed 組出 seed_entities
 apply_overrides_to_settings(settings)
+logger.info(f"[Settings] 已載入 {len(settings.ontology.get('seed_entities', []))} 個 seed_entities")

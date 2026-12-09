@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 from src.utils.logger import logger
 from src.query.duckdb_impl import DuckDBRepository
+from src.indexer.schema import LEGACY_TYPE_MAP, relation_type_of, relation_types_of
 
 DYNAMIC_GRAPH_PATH = os.getenv("DYNAMIC_GRAPH_PATH", "data/index_output/lightrag_workspace/graph_chunk_entity_relation.graphml")
 
@@ -94,9 +95,9 @@ class GraphService:
                 for node_id, data in G.nodes(data=True):
                     clean_id = normalize_id(node_id)
                     
-                    ent_type = data.get("entity_type", "dynamic_entity")
-                    if ent_type.lower() == "organization":
-                        ent_type = "company"
+                    ent_type = (data.get("entity_type") or "dynamic_entity").lower()
+                    # 舊版泛用抽取的類型（organization/artifact…）對應到現行 schema
+                    ent_type = LEGACY_TYPE_MAP.get(ent_type, ent_type)
                     
                     # 【對齊邏輯】檢查 GraphML 的 ID 是不是 DB 裡的某個公司名稱
                     target = name_to_id_map.get(clean_id) or clean_id
@@ -124,10 +125,14 @@ class GraphService:
                     target_v = name_to_id_map.get(clean_v) or clean_v
                     
                     if target_u in nodes_dict and target_v in nodes_dict:
+                        keywords = data.get("keywords", "dynamic_relation")
                         links.append({
                             "source": target_u,
                             "target": target_v,
-                            "type": data.get("keywords", "dynamic_relation")
+                            "type": keywords,
+                            # schema 關係類型（SUPPLIES_TO…），供前端篩選/著色；同一條邊可能有多個
+                            "relation": relation_type_of(keywords),
+                            "relations": relation_types_of(keywords),
                         })
                         
             final_nodes = list(nodes_dict.values())

@@ -1,0 +1,29 @@
+{
+  "_comment": "實體別名表：抽取後由 src/indexer/normalizer.py 把 aliases 合併進 canonical。canonical 優先採用 DuckDB 靜態本體中的名稱，圖譜匯出時才能與本體節點對齊。比對時忽略大小寫、空白與「公司／集團／股份有限公司／Inc.」等字尾。",
+  "entities": [
+    {"canonical": "台積電", "type": "company", "aliases": ["TSMC", "台灣積體電路製造", "台灣積體電路", "台積公司"]},
+    {"canonical": "三星電子", "type": "company", "aliases": ["三星", "Samsung", "Samsung Electronics", "三星集團"]},
+    {"canonical": "SK海力士", "type": "company", "aliases": ["SK Hynix", "海力士", "Hynix"]},
+    {"canonical": "美光", "type": "company", "aliases": ["美光科技", "Micron", "Micron Technology"]},
+    {"canonical": "英特爾", "type": "company", "aliases": ["Intel"]},
+    {"canonical": "艾司摩爾", "type": "company", "aliases": ["ASML", "阿斯麥"]},
+    {"canonical": "輝達", "type": "company", "aliases": ["NVIDIA", "英偉達", "英偉達公司"]},
+    {"canonical": "超微", "type": "company", "aliases": ["AMD", "超微半導體", "超威"]},
+    {"canonical": "應用材料", "type": "company", "aliases": ["Applied Materials", "AMAT"]},
+    {"canonical": "科林研發", "type": "company", "aliases": ["Lam Research", "科林", "泛林集團", "泛林"]},
+    {"canonical": "東京威力科創", "type": "company", "aliases": ["Tokyo Electron", "東京威力", "東京電子", "TEL"]},
+    {"canonical": "鎧俠", "type": "company", "aliases": ["Kioxia"]},
+    {"canonical": "高通", "type": "company", "aliases": ["Qualcomm"]},
+    {"canonical": "博通", "type": "company", "aliases": ["Broadcom"]},
+    {"canonical": "日月光投控", "type": "company", "aliases": ["日月光", "ASE"]},
+    {"canonical": "華邦電", "type": "company", "aliases": ["華邦", "華邦電子", "Winbond"]},
+    {"canonical": "南亞科", "type": "company", "aliases": ["南亞科技", "Nanya"]},
+    {"canonical": "聯電", "type": "company", "aliases": ["UMC", "聯華電子"]},
+    {"canonical": "信越化學", "type": "company", "aliases": ["信越", "Shin-Etsu"]},
+    {"canonical": "格芯", "type": "company", "aliases": ["GlobalFoundries"]},
+    {"canonical": "蘋果", "type": "company", "aliases": ["Apple"]},
+    {"canonical": "SanDisk", "type": "company", "aliases": ["閃迪"]},
+    {"canonical": "長江存儲", "type": "company", "aliases": ["YMTC", "長江存储"]},
+    {"canonical": "長鑫存儲", "type": "company", "aliases": ["CXMT", "長鑫"]}
+  ]
+}

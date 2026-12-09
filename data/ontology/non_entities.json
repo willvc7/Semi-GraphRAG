@@ -1,0 +1,30 @@
+{
+  "_comment": "不該成為圖譜節點的名稱：抽取後由 src/indexer/normalizer.py 自動刪除（擷取、reindex、normalize_graph --apply 都會執行，不需 --prune）。prompt 已規定「媒體與資料來源不抽成節點」，但 LLM 仍會抽出（甚至在描述寫下「依規則不抽成節點」），所以用名單兜底。names：完全比對（忽略大小寫、空白與公司字尾），不論有無連線都刪除。isolated_description_patterns：只套用在沒有任何連線的節點，描述符合任一 regex 才刪除；有連線的節點即使描述提到媒體（如 Meta「社群媒體巨頭」）也不受影響。",
+  "names": {
+    "media": [
+      "36氪", "Aju News", "B!z Watch", "Bloomberg", "彭博", "Calian Press", "Chosun Biz", "朝鮮日報",
+      "CNBC", "Dealsite", "DigiTimes", "電子時報", "EBN", "EE Times", "EE Times Japan", "ETNews", "Edaily",
+      "Hankyung", "Hunkyung", "韓國經濟日報", "Korea Herald", "MyDrivers", "驅動之家", "Newsis", "韓聯社", "Yonhap",
+      "Nikkei", "日經新聞", "日經亞洲", "Reuters", "路透社", "SEDaily", "首爾經濟日報", "TechPowerUp",
+      "The Elec", "Toms Hardware", "Tom's Hardware", "Wccftech", "ZDNet", "ZDNet Korea", "CHEAA",
+      "中央社", "經濟日報", "工商時報", "商業時報", "自由時報", "聯合報", "鉅亨網", "財訊", "商報",
+      "全球經濟新聞", "環球經濟", "環球經濟新聞", "Business Korea", "Maeil Business", "每日經濟新聞"
+    ],
+    "markets_and_indices": [
+      "台股", "美股", "韓股", "陸股", "港股", "日股", "日經", "日經指數", "KOSPI", "費城半導體指數", "費半",
+      "那斯達克", "Nasdaq", "道瓊", "標普500", "S&P 500", "MSCI全球小型指數"
+    ],
+    "forecasters": [
+      "野村證券", "麥格理", "KB證券"
+    ]
+  },
+  "isolated_description_patterns": [
+    "媒體",
+    "通訊社",
+    "新聞網站",
+    "依規則不抽成節點",
+    "股票市場",
+    "股市指數",
+    "投行機構"
+  ]
+}

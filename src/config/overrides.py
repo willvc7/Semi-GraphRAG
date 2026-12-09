@@ -39,8 +39,10 @@ class AdminOverrides:
                 data = {}
         merged = dict(DEFAULT_OVERRIDES)
         merged.update(data or {})
-        merged["rss_feeds"] = merged.get("rss_feeds") or None
-        merged["csv_files"] = merged.get("csv_files") or None
+        # None = 沿用 settings.yaml；[] = 使用者明確清空。兩者語意不同，不可用 `or None` 混為一談
+        for key in ("rss_feeds", "csv_files"):
+            value = merged.get(key)
+            merged[key] = None if value is None else list(value)
         merged["seed_entities_extra"] = merged.get("seed_entities_extra") or []
         return merged
 
@@ -80,34 +82,53 @@ class AdminOverrides:
         self.save()
 
 
-def _load_base_scrapers() -> dict:
-    """讀取 settings.yaml 的原始來源設定（未經任何覆寫）。"""
+def _load_base_yaml() -> dict:
+    """讀取 settings.yaml 的原始設定（未經任何覆寫）。"""
     try:
         with open("settings.yaml", "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        return data.get("scrapers") or {}
+            return yaml.safe_load(f) or {}
     except Exception as e:
-        logger.error(f"Failed to read settings.yaml base scrapers: {e}")
+        logger.error(f"Failed to read settings.yaml base config: {e}")
         return {}
+
+
+def _db_entity_names(db_path: str) -> List[str]:
+    """DuckDB 靜態本體中的實體名稱（DB 不存在或讀取失敗時回傳空清單）。"""
+    if not os.path.exists(db_path):
+        return []
+    try:
+        from src.query.duckdb_impl import DuckDBRepository
+        repo = DuckDBRepository()
+        try:
+            return [n["name"] for n in repo.get_nodes() if n.get("name")]
+        finally:
+            repo.conn.close()
+    except Exception as e:
+        logger.info(f"[Settings] 無法從 DuckDB 抓取實體名稱，將僅使用 YAML 與自訂 seed：{e}")
+        return []
 
 
 def apply_overrides_to_settings(settings) -> None:
     """將 overrides 合併進記憶體中的 settings 單例。
 
     覆寫值為 None 時，還原為 settings.yaml 的基底值。
-    需在 settings.py 載入後、以及每次 PUT /admin/config 後呼叫。
+    seed_entities 每次都由「YAML seeds + DuckDB 實體名稱 + 自訂 seeds」重新計算，
+    因此移除自訂 seed 或重載 ontology 後會立即反映，而不是只增不減。
+    需在 settings.py 載入後、以及每次 PUT /admin/config 或 ontology 重載後呼叫。
     """
     overrides = AdminOverrides()
-    base = _load_base_scrapers()
+    base_yaml = _load_base_yaml()
+    base = base_yaml.get("scrapers") or {}
 
     scrapers = settings.scrapers
     scrapers["rss_feeds"] = overrides.rss_feeds if overrides.rss_feeds is not None else (base.get("rss_feeds") or [])
     scrapers["csv_files"] = overrides.csv_files if overrides.csv_files is not None else (base.get("csv_files") or [])
 
-    extra = overrides.seed_entities_extra
-    if extra:
-        existing = settings.ontology.get("seed_entities", [])
-        settings.ontology["seed_entities"] = sorted(set(existing + extra))
+    yaml_seeds = (base_yaml.get("ontology") or {}).get("seed_entities") or []
+    db_seeds = _db_entity_names(settings.DB_PATH)
+    settings.ontology["seed_entities"] = sorted(
+        set(yaml_seeds) | set(db_seeds) | set(overrides.seed_entities_extra)
+    )
 
     logger.debug(
         "Applied admin overrides to settings",

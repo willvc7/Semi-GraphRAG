@@ -74,6 +74,32 @@ class GraphIndexer:
         await self.ensure_initialized()
         await self.cache_manager.invalidate_query_cache(query)
 
+    async def purge_duplicate_markers(self) -> int:
+        """刪除 LightRAG 的重複送件紀錄（doc_status 中 id 為 dup-* 的 failed 紀錄）。
+
+        LightRAG 1.4.16 每次收到已存在的內容，都會以 hash(doc_id + 本次 track_id) 新增一筆
+        status=failed 的 dup-* 紀錄（只是記錄「這次送件重複」，沒有任何內容要處理）。
+        id 每次不同，所以重複送件會讓 failed 數量無限累積，誤導「是否還有失敗文件」的判斷。
+        """
+        await self.ensure_initialized()
+        from lightrag.base import DocStatus
+
+        failed = await self.rag.doc_status.get_docs_by_status(DocStatus.FAILED)
+        dup_ids = [doc_id for doc_id in failed if doc_id.startswith("dup-")]
+        if dup_ids:
+            await self.rag.doc_status.delete(dup_ids)
+            await self.rag.doc_status.index_done_callback()
+            logger.info(f"Purged {len(dup_ids)} duplicate-submission marker(s) from doc_status")
+        return len(dup_ids)
+
+    async def submitted_file_paths(self) -> set[str]:
+        """已送進 LightRAG 的文件來源（file_path，即新聞 URL），不分狀態。"""
+        await self.ensure_initialized()
+        from lightrag.base import DocStatus
+
+        docs = await self.rag.doc_status.get_docs_by_statuses(list(DocStatus))
+        return {d.file_path for d in docs.values() if getattr(d, "file_path", None)}
+
     async def resume_stuck_docs(self) -> int:
         """
         續傳處理 LightRAG storage 中卡住的文件（PENDING / FAILED / PROCESSING）。
@@ -87,6 +113,11 @@ class GraphIndexer:
         await self.ensure_initialized()
 
         stuck_count = 0
+        try:
+            # dup-* 紀錄不是待處理文件，先清掉，計數與續跑才準確
+            await self.purge_duplicate_markers()
+        except Exception as e:
+            logger.warning(f"Failed to purge duplicate markers: {e}")
         try:
             from lightrag.base import DocStatus
             counts = await self.rag.doc_status.get_status_counts()
@@ -106,6 +137,19 @@ class GraphIndexer:
             raise
 
         return stuck_count
+
+    async def normalize_graph(self, prune: bool = False, dry_run: bool = False) -> dict:
+        """抽取後正規化：別名合併、舊類型修正，prune=True 時剔除 schema 外節點。"""
+        from src.indexer.normalizer import apply_normalization, build_plan_from_rag
+
+        await self.ensure_initialized()
+        plan = await build_plan_from_rag(self.rag)
+        summary = plan.summary()
+        logger.info(f"[normalize] 計畫：{summary}")
+        if dry_run:
+            return {"plan": summary, "detail": plan}
+        stats = await apply_normalization(self.rag, plan, prune=prune)
+        return {"plan": summary, **stats}
 
     async def ingest_documents(self, documents: List[SemiconductorDocument]):
         """
@@ -144,11 +188,19 @@ class GraphIndexer:
         """
         await self.ensure_initialized()
         try:
+            rag_cfg = settings.llm.rag
+            # 檢索參數必須明確傳入：QueryParam 的預設值在 import lightrag 時就從環境變數讀定，
+            # 而 lightrag 比 settings 先被 import，settings 寫入的 CHUNK_TOP_K 等環境變數來不及生效。
             param = QueryParam(
-                mode=kwargs.get("mode", settings.llm.rag.mode),
+                mode=kwargs.get("mode", rag_cfg.mode),
                 only_need_context=kwargs.get("only_need_context", False),
                 user_prompt=settings.prompts.user_prompt,
-                enable_rerank=settings.llm.rag.enable_rerank,
+                enable_rerank=rag_cfg.enable_rerank,
+                top_k=rag_cfg.top_k,
+                chunk_top_k=rag_cfg.chunk_top_k,
+                max_entity_tokens=rag_cfg.max_entity_tokens,
+                max_relation_tokens=rag_cfg.max_relation_tokens,
+                max_total_tokens=rag_cfg.max_total_tokens,
             )
             
             for key, value in kwargs.items():

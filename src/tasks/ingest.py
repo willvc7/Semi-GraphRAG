@@ -75,6 +75,14 @@ async def _run_pipeline_locked(
     # 續傳先前卡住的文件（quota 失敗 / crash 殘留的 pending/failed/processing）
     resumed = await indexer_instance.resume_stuck_docs()
 
+    # 抽取後正規化（別名合併、舊類型修正）。失敗只記錄，不影響本次擷取結果
+    if submitted or resumed:
+        await _report_progress(job_id, stage="normalizing")
+        try:
+            await indexer_instance.normalize_graph()
+        except Exception:
+            logger.warning("Graph normalization failed; ingestion result is unaffected", exc_info=True)
+
     # 只有 LightRAG 提交成功後才寫入 seen_urls / processed_docs.jsonl
     # 如此一來，若在此處之前中斷，下次執行會重新提交，不會永久遺失
     pipeline.commit(valid_docs)

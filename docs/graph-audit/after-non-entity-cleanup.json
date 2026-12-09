@@ -1,0 +1,51 @@
+{
+  "generated_at": "2026-12-09T16:25:03",
+  "nodes": 1844,
+  "edges": 2008,
+  "isolated_nodes": 439,
+  "isolated_by_type": {
+    "technology": 133,
+    "product": 130,
+    "event": 83,
+    "company": 65,
+    "location": 27,
+    "person": 1
+  },
+  "non_entity_nodes": 0,
+  "non_entity_examples": [],
+  "entity_types": {
+    "product": 533,
+    "company": 417,
+    "technology": 346,
+    "event": 325,
+    "location": 206,
+    "unknown": 16,
+    "person": 1
+  },
+  "entity_type_compliance_pct": 99.1,
+  "legacy_mappable_nodes": 0,
+  "out_of_schema_nodes": 17,
+  "date_like_event_nodes": 0,
+  "relation_types": {
+    "PRODUCES": 666,
+    "DEPENDS_ON": 346,
+    "SUPPLIES_TO": 295,
+    "INVESTS_IN": 263,
+    "CAUSES": 217,
+    "LOCATED_IN": 216,
+    "COMPETES_WITH": 97,
+    "MITIGATES": 11
+  },
+  "relation_type_compliance_pct": 100.0,
+  "multi_relation_type_edges": 93,
+  "duplicate_entity_groups": 0,
+  "duplicate_entity_examples": {},
+  "corpus_unique_urls": 257,
+  "indexed_docs": 257,
+  "corpus_coverage_pct": 100.0,
+  "doc_status": {
+    "processed": 257
+  },
+  "duplicate_submission_markers": 0,
+  "label": "after_non_entity_cleanup"
+}

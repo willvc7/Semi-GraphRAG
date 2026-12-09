@@ -1,3 +1,4 @@
+import json
 import os
 from functools import partial
 from lightrag import LightRAG
@@ -6,75 +7,114 @@ from src.config.settings import settings
 from src.indexer.extraction_prompt import STRICT_ENTITY_TYPES, apply_strict_extraction_prompt
 from src.utils.logger import logger, force_hijack_loggers
 
+EMBEDDING_META_FILE = "embedding_meta.json"
+
+
+def _gemini_api_key() -> str | None:
+    return getattr(settings.llm, "api_key", None) or os.getenv("GEMINI_API_KEY")
+
+
+def _build_llm(provider: str):
+    """依 settings.llm.provider 建立 LLM 函式與其參數（與嵌入的 provider 各自獨立）。"""
+    if provider == "gemini":
+        from lightrag.llm.gemini import gemini_model_complete
+        import asyncio
+        gemini_semaphore = asyncio.Semaphore(1)
+
+        async def gemini_llm_func(
+            prompt, system_prompt=None, history_messages=None, keyword_extraction=False, **kwargs
+        ) -> str:
+            async with gemini_semaphore:
+                return await gemini_model_complete(
+                    prompt,
+                    system_prompt=system_prompt,
+                    history_messages=history_messages or [],
+                    # 必須轉傳：LightRAG 關鍵字抽取以此啟用 Gemini 的 JSON 回應模式
+                    keyword_extraction=keyword_extraction,
+                    api_key=_gemini_api_key(),
+                    model_name=settings.llm.model,
+                    **kwargs
+                )
+
+        # Gemini 介面只認 generation_config；寫在 options（Ollama 的格式）會被 **_ 靜默丟棄
+        return gemini_llm_func, {"generation_config": {"temperature": settings.llm.temperature}}
+
+    if provider == "ollama":
+        from lightrag.llm.ollama import ollama_model_complete
+        return ollama_model_complete, {
+            "host": settings.llm.host,
+            "options": {
+                "num_ctx": settings.llm.num_ctx,
+                "temperature": settings.llm.temperature,
+            },
+        }
+
+    raise ValueError(f"尚未支援的 LLM Provider: {provider}")
+
+
+def _build_embedding(provider: str) -> EmbeddingFunc:
+    """依 settings.llm.embedding.provider 建立嵌入函式。
+
+    舊版只看 llm.provider，embedding.provider 形同虛設，無法「LLM 用雲端、嵌入用本地」。
+    """
+    emb = settings.llm.embedding
+    if provider == "gemini":
+        from lightrag.llm.gemini import gemini_embed
+        func = partial(gemini_embed.func, api_key=_gemini_api_key(), model=emb.model)
+    elif provider == "ollama":
+        from lightrag.llm.ollama import ollama_embed
+        func = partial(ollama_embed.func, embed_model=emb.model, host=emb.host or settings.llm.host)
+    else:
+        raise ValueError(f"尚未支援的 Embedding Provider: {provider}")
+
+    return EmbeddingFunc(
+        embedding_dim=emb.dim,
+        max_token_size=emb.max_token_size,
+        model_name=emb.model,
+        func=func,
+    )
+
+
+def _check_embedding_meta(work_dir: str, provider: str) -> None:
+    """workspace 的向量必須全部來自同一個嵌入模型。
+
+    nano-vectordb 只在維度不同時報錯；換成同維度的其他模型會默默混用新舊向量，
+    檢索結果失準卻不報錯。因此把建立時的模型記在 workspace，續跑時比對，不符就中止。
+    """
+    current = {"provider": provider, "model": settings.llm.embedding.model, "dim": settings.llm.embedding.dim}
+    meta_path = os.path.join(work_dir, EMBEDDING_META_FILE)
+    has_vectors = any(f.startswith("vdb_") for f in os.listdir(work_dir))
+
+    if os.path.exists(meta_path):
+        with open(meta_path, "r", encoding="utf-8") as f:
+            stored = json.load(f)
+        if stored != current:
+            raise RuntimeError(
+                f"workspace 的向量由 {stored} 建立，目前設定為 {current}。"
+                "混用不同嵌入模型會讓檢索失準；請改回原設定，或執行 "
+                "`uv run python -m src.tasks.reindex_workspace --fresh` 以新模型重建。"
+            )
+        return
+
+    # 首次建立（或舊 workspace 尚無紀錄）：以目前設定為準寫入
+    if has_vectors:
+        logger.warning(f"workspace 尚無嵌入模型紀錄，假設既有向量來自目前設定 {current}")
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump(current, f, ensure_ascii=False, indent=2)
+
+
 def create_lightrag_instance(work_dir: str) -> LightRAG:
     """
     建立與配置 LightRAG 實例
     """
     os.makedirs(work_dir, exist_ok=True)
     llm_provider = settings.llm.provider.lower()
-    
-    if llm_provider == "gemini":
-        from lightrag.llm.gemini import gemini_model_complete, gemini_embed
-        import asyncio
-        gemini_semaphore = asyncio.Semaphore(1)
+    embedding_provider = settings.llm.embedding.provider.lower()
 
-        async def gemini_llm_func(
-            prompt, system_prompt=None, history_messages=[], keyword_extraction=False, **kwargs
-        ) -> str:
-            async with gemini_semaphore:
-                return await gemini_model_complete(
-                    prompt,
-                    system_prompt=system_prompt,
-                    history_messages=history_messages,
-                    api_key=getattr(settings.llm, "api_key", None) or os.getenv("GEMINI_API_KEY"),
-                    model_name=settings.llm.model,
-                    **kwargs
-                )
-            
-        llm_model_func = gemini_llm_func
-        
-        embedding_func = EmbeddingFunc(
-            embedding_dim=settings.llm.embedding.dim,
-            max_token_size=settings.llm.embedding.max_token_size,
-            model_name=settings.llm.embedding.model,
-            func=partial(
-                gemini_embed.func,
-                api_key=getattr(settings.llm, "api_key", None) or os.getenv("GEMINI_API_KEY"),
-                model=settings.llm.embedding.model
-            )
-        )
-        
-        llm_model_kwargs = {
-            "options": {
-                "temperature": settings.llm.temperature
-            },
-            "async_max_remote_call": 1 
-        }
-    elif llm_provider == "ollama":
-        from lightrag.llm.ollama import ollama_model_complete, ollama_embed
-        llm_model_func = ollama_model_complete
-
-        embedding_func = EmbeddingFunc(
-            embedding_dim=settings.llm.embedding.dim,
-            max_token_size=settings.llm.embedding.max_token_size,
-            model_name=settings.llm.embedding.model,
-            func=partial(
-                ollama_embed, 
-                embed_model=settings.llm.embedding.model,
-                host=settings.llm.host
-            )
-        )
-        
-        llm_model_kwargs = {
-            "host": settings.llm.host,
-            "options": {
-                "num_ctx": settings.llm.num_ctx,
-                "temperature": settings.llm.temperature
-            }
-        }
-    else:
-        logger.warning(f"未知 Provider: {llm_provider}")
-        raise ValueError(f"尚未支援的 LLM Provider: {llm_provider}")
+    llm_model_func, llm_model_kwargs = _build_llm(llm_provider)
+    embedding_func = _build_embedding(embedding_provider)
+    _check_embedding_meta(work_dir, embedding_provider)
+    logger.info(f"LightRAG providers: LLM={llm_provider}, embedding={embedding_provider} ({settings.llm.embedding.model})")
 
     # 實例化 LightRAG
     rag_instance = LightRAG(
@@ -101,7 +141,7 @@ def create_lightrag_instance(work_dir: str) -> LightRAG:
     except ImportError as e:
         logger.warning(f"無法執行 force_hijack_loggers: {e}")
 
-    # 覆寫 LightRAG 內建泛用抽取 prompt，改以嚴格供應鏈型別（company/technology/event）。
+    # 覆寫 LightRAG 內建泛用抽取 prompt，改用 src/indexer/schema.py 的供應鏈 schema。
     apply_strict_extraction_prompt()
 
     return rag_instance

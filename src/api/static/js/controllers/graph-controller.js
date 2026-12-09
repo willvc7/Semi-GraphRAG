@@ -17,8 +17,16 @@ let searchCenterCache = { x: 0, y: 0, z: 0, count: 0 };
 let rotationResumeTimer = null;
 let currentMode = 'core';
 
-const typeColors = {};
-const palette = ['#00f0ff', '#8a2be2', '#facc15', '#10b981', '#ff4d4d', '#f472b6'];
+// schema 類型（src/indexer/schema.py）固定配色，顏色不隨資料載入順序改變；其他類型才動態配色
+const typeColors = {
+    category: '#8a2be2',
+    company: '#00f0ff',
+    technology: '#facc15',
+    product: '#10b981',
+    event: '#ff4d4d',
+    location: '#f472b6',
+};
+const palette = ['#94a3b8', '#fb923c', '#a3e635', '#38bdf8'];
 let colorIndex = 0;
 
 /**
@@ -55,6 +63,52 @@ function resolveLinkEndpoint(link) {
         source: (link.source && link.source.id !== undefined) ? link.source.id : link.source,
         target: (link.target && link.target.id !== undefined) ? link.target.id : link.target
     };
+}
+
+/**
+ * 全圖模式預設隱藏孤立節點（沒有任何連線的節點）。
+ * 約 1/4 的抽取實體只被提及、沒有抽出關係（見 docs/graph-audit/isolated-nodes.md），
+ * 在 3D 圖上只是散落的點；隱藏後畫面聚焦在有關係的節點。
+ * 搜尋或 AI 回答提到被隱藏的節點時，再把命中的節點加回圖上（revealIsolatedMatches）。
+ */
+let hiddenIsolatedNodes = [];
+
+function toRenderData(graphData) {
+    if (currentMode !== 'full') {
+        hiddenIsolatedNodes = [];
+        return graphData;
+    }
+    const connected = new Set();
+    (graphData.links || []).forEach(link => {
+        const { source, target } = resolveLinkEndpoint(link);
+        connected.add(source);
+        connected.add(target);
+    });
+    const visible = [];
+    hiddenIsolatedNodes = [];
+    graphData.nodes.forEach(node => (connected.has(node.id) ? visible : hiddenIsolatedNodes).push(node));
+    return { ...graphData, nodes: visible };
+}
+
+/**
+ * 把名稱被 query / answer 提到的隱藏孤立節點加回圖上，回傳加回的數量。
+ */
+function revealIsolatedMatches(query, answerText) {
+    if (!myGraph || hiddenIsolatedNodes.length === 0) return 0;
+    const q = (query || '').trim().toLowerCase();
+    const a = (answerText || '').toLowerCase();
+    if (!q && !a) return 0;
+    const matched = hiddenIsolatedNodes.filter(node => {
+        const name = (node.name || '').toLowerCase();
+        if (name.length < 2) return false;
+        return (q && (q.includes(name) || name.includes(q))) || (a && a.includes(name));
+    });
+    if (matched.length === 0) return 0;
+    const ids = new Set(matched.map(n => n.id));
+    hiddenIsolatedNodes = hiddenIsolatedNodes.filter(n => !ids.has(n.id));
+    const { nodes, links } = myGraph.graphData();
+    myGraph.graphData({ nodes: [...nodes, ...matched], links });
+    return matched.length;
 }
 
 /**
@@ -225,7 +279,7 @@ export const GraphController = {
 
         myGraph = ForceGraph3D()(elem)
                 .width(window.innerWidth - 420)
-                .graphData(graphData)
+                .graphData(toRenderData(graphData))
                 .nodeThreeObject(node => {
                     try {
                         const group = new THREE.Group();
@@ -325,7 +379,7 @@ export const GraphController = {
             secondaryClusterNodeIds.clear();
             searchCenterCache = { x: 0, y: 0, z: 0, count: 0 };
             isAutoRotating = true;
-            myGraph.graphData(graphData);
+            myGraph.graphData(toRenderData(graphData));
             applyForceLayout(myGraph);
             this.updateVisuals();
         }
@@ -731,6 +785,9 @@ export const GraphController = {
             await this.refresh('full');
             count = this.computeAndApply(keyword, '');
         }
+        if (revealIsolatedMatches(keyword, '') > 0) {
+            count = this.computeAndApply(keyword, '');
+        }
         return count;
     },
 
@@ -765,6 +822,9 @@ export const GraphController = {
         let count = this.computeAndApply(searchQuery, cleanAnswer);
         if (count === 0 && currentMode === 'core') {
             await this.refresh('full');
+            count = this.computeAndApply(searchQuery, cleanAnswer);
+        }
+        if (revealIsolatedMatches(searchQuery, cleanAnswer) > 0) {
             count = this.computeAndApply(searchQuery, cleanAnswer);
         }
         if (count > 0) {
