@@ -14,6 +14,18 @@ class DuckDBRepository(DataRepository):
         self.conn = duckdb.connect(self.db_path)
         self._init_schema()
 
+    # DuckDB 的檔案鎖在連線存活期間跨行程獨佔：API 持有連線時，另一個行程（ontology_loader、
+    # graph_audit 指令）打不開同一個檔案。舊版靠函式結束後的 GC 釋放連線，graph export 還會在
+    # 解析 GraphML 的數秒間一直佔著。改成用 with 明確關閉，只在真正讀寫時持有。
+    def close(self) -> None:
+        self.conn.close()
+
+    def __enter__(self) -> "DuckDBRepository":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
     def _ensure_db_dir(self):
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
 

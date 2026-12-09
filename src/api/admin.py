@@ -45,8 +45,8 @@ def _db_entity_names() -> List[str]:
         return []
     try:
         from src.query.duckdb_impl import DuckDBRepository
-        repo = DuckDBRepository()
-        return [n["name"] for n in repo.get_nodes() if n.get("name")]
+        with DuckDBRepository() as repo:
+            return [n["name"] for n in repo.get_nodes() if n.get("name")]
     except Exception as e:
         logger.warning(f"Failed to read DuckDB entities for admin config: {e}")
         return []
@@ -58,10 +58,10 @@ def _ontology_stats() -> dict:
         return stats
     try:
         from src.query.duckdb_impl import DuckDBRepository
-        repo = DuckDBRepository()
-        rows = repo.conn.execute(
-            "SELECT entity_type, COUNT(*) AS cnt FROM Entities GROUP BY entity_type"
-        ).fetchall()
+        with DuckDBRepository() as repo:
+            rows = repo.conn.execute(
+                "SELECT entity_type, COUNT(*) AS cnt FROM Entities GROUP BY entity_type"
+            ).fetchall()
         for et, cnt in rows:
             key = "companies" if et == "company" else ("categories" if et == "category" else "other")
             stats[key] = int(cnt)

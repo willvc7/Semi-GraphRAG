@@ -34,7 +34,15 @@ async def lifespan(app: FastAPI):
     
     # ==================== Shutdown 階段 ====================
     logger.info("Application shutting down. Cleaning up resources...")
-    # 可在此處加入 await indexer.close() 等資源釋放邏輯
+    from src.services.job_service import job_service, TERMINAL_STATUSES
+    unfinished = [r.job_id for r in job_service._jobs.values() if r.status not in TERMINAL_STATUSES]
+    if unfinished:
+        # 不等它們跑完：下次啟動會標成 interrupted by restart，下次觸發擷取時 resume pass 會接手
+        logger.warning(f"關閉時仍有 {len(unfinished)} 個擷取工作未完成，將中斷：{unfinished}")
+    try:
+        await GraphIndexer().close()
+    except Exception as e:
+        logger.error(f"Failed to finalize LightRAG storages: {e}", exc_info=True)
 
 # 建立 FastAPI 應用程式
 app = FastAPI(

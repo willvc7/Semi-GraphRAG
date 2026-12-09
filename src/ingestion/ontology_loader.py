@@ -22,6 +22,13 @@ class OntologyLoader:
         return f"EDGE_{digest[:16]}"
 
     def load_and_transform(self):
+        # 載入完就關閉連線：/admin/ontology/reload 在 API 行程內呼叫，不關的話要等 GC 才釋放檔案鎖
+        try:
+            self._load_and_transform()
+        finally:
+            self.repo.close()
+
+    def _load_and_transform(self):
         logger.info("Starting static ontology ingestion")
 
         with open(self.json_path, 'r', encoding='utf-8') as f:

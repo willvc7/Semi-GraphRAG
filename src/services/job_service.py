@@ -135,16 +135,28 @@ class JobService:
         record = JobRecord(job_id, kind)
         async with self._lock:
             self._jobs[job_id] = record
-            # 避免無限增長：僅保留最近 MAX_JOBS 筆
-            if len(self._jobs) > self.MAX_JOBS:
-                oldest = sorted(self._jobs.values(), key=lambda r: r.created_at)
-                for old in oldest[: len(self._jobs) - self.MAX_JOBS]:
-                    self._jobs.pop(old.job_id, None)
+            self._evict_finished()
         task = asyncio.create_task(self._run(record, coro_factory))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         self._persist()
         return job_id
+
+    def _evict_finished(self) -> None:
+        """超過 MAX_JOBS 筆時，從最舊的開始刪除「已結束」的紀錄。
+
+        舊版直接刪最舊的，排隊或執行中的工作也會被刪掉，前端輪詢狀態時就拿到 404。
+        未結束的工作永遠保留；全都未結束時寧可暫時超過上限。
+        """
+        overflow = len(self._jobs) - self.MAX_JOBS
+        if overflow <= 0:
+            return
+        finished = sorted(
+            (r for r in self._jobs.values() if r.status in TERMINAL_STATUSES),
+            key=lambda r: r.created_at,
+        )
+        for old in finished[:overflow]:
+            self._jobs.pop(old.job_id, None)
 
     async def _run(self, record: JobRecord, coro_factory: Callable[[str], Awaitable[dict]]):
         record.status = STATUS_RUNNING

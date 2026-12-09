@@ -120,7 +120,10 @@
 - **JSONL 黏行修復**（[jsonl_repair.py](../src/ingestion/jsonl_repair.py)）：寫入前補換行、寫入後驗證並自動修復，讀取端也能拆解黏在一起的行。
 - **Job 狀態持久化**（[job_service.py](../src/services/job_service.py)）：以先寫暫存檔再取代的方式原子寫入；重啟時把執行中的 job 標記為「interrupted by restart」，不會永遠顯示執行中。
   - 背景 task 由服務自行持有參考：event loop 只持有弱參考，未保存的 task 可能在執行中被回收。
+  - 超過保留上限時只清已結束的工作。舊版直接刪最舊的，排隊或執行中的工作也會被刪掉，前端輪詢狀態就拿到 404。
+  - 等待前一個擷取完成時狀態顯示「排隊中」（舊版只改 stage，前端仍顯示執行中）。
 - **管理覆寫區分 `null` 與 `[]`**（[overrides.py](../src/config/overrides.py)）：`null` 表示沿用 settings.yaml，`[]` 表示使用者明確停用，兩者語意不同、不可混用。
+- **DuckDB 連線用完即關**（[duckdb_impl.py](../src/query/duckdb_impl.py)）：DuckDB 的檔案鎖在連線存活期間跨行程獨佔。舊版靠函式結束後的 GC 釋放，圖譜匯出還會在解析 GraphML 的數秒間一直佔著，這段時間另一個行程（`ontology_loader`、`graph_audit`）打不開資料庫。現在一律用 `with` 明確關閉，只在真正讀寫時持有。
 - **同批次去重**（[pipeline.py](../src/ingestion/pipeline.py)）：多個 RSS 來源常轉載同一篇。舊版只比對 `seen_urls`，但它要到 commit 才會更新，所以同一批次的重複 URL 會全部送進 LightRAG，也全部寫進 JSONL（實測語料 271 行、只有 257 個唯一 URL）。現在過濾端和寫入端都會逐筆去重。
 
 ---
@@ -154,6 +157,7 @@
 ## 五、可維運性
 
 - **請求追蹤**：每行日誌都帶 correlation ID；背景擷取沿用觸發請求的 ID，可以從一次 API 呼叫追到整個擷取流程。
+- **錯誤訊息指向真正的原因**（[search_service.py](../src/services/search_service.py)）：LightRAG 的 `aquery` 會吞掉例外、只回傳 None，所以舊版不論什麼錯都說「LLM 過載或配額用盡」，連本機 Ollama 嵌入服務沒開也是這句，會讓人查錯方向。現在改呼叫 `aquery_llm` 取得原始錯誤，分成 Ollama 連不上、配額用盡（429）、過載（503）、模型名稱錯誤（404）四種提示。
 - **配額噪音過濾**（[logger.py](../src/utils/logger.py)）：LightRAG 在配額耗盡時會大量重試並洗版，只過濾這類訊息，其他錯誤照常保留。
 - **設定打錯字會被指出來**（[settings.py](../src/config/settings.py)）：Pydantic 會靜默忽略多餘的鍵。曾經 `settings.yaml` 把 `lightrag:` 拼成 `rightrag:`，因為預設值剛好相同而沒被發現，改了路徑卻不會生效。現在載入時會逐層比對 model，對不存在的鍵發出警告。
 - **唯讀稽核工具**（[graph_audit.py](../src/tasks/graph_audit.py)）：不初始化 LightRAG、不呼叫 LLM，就能量測 schema 合規率、孤立節點、重複實體與語料覆蓋率，並輸出 JSON 供前後比較。
