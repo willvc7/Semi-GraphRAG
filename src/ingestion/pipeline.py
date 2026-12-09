@@ -1,16 +1,41 @@
 import os
+import re
 import threading
 from typing import List
 from src.ingestion.models import SemiconductorDocument
 from src.ingestion.jsonl_repair import parse_line_fragments, repair_jsonl_file
 from src.utils.logger import logger
 
+# 短中文公司名（≤2 字，如「全新」「上品」「光環」）同時是常用詞，單靠子字串比對會誤判；
+# 這類「弱」實體只在文章同時出現強實體或半導體領域詞時才算數。
+WEAK_SEED_MAX_LEN = 2
+DOMAIN_KEYWORDS = (
+    "半導體", "晶圓", "晶片", "芯片", "封裝", "製程", "代工", "記憶體", "伺服器",
+    "ic設計", "dram", "nand", "hbm", "cowos", "euv", "矽", "光罩", "載板", "封測",
+)
+_ASCII_RE = re.compile(r"^[0-9a-z .&+\-]+$")
+
+# 本體中與常用詞/地名/通用術語同形的公司簡稱，即使文章是半導體新聞也幾乎必然誤判，一律不計入共現。
+# 新增本體公司時若遇到同樣情況，加到這裡。
+AMBIGUOUS_SEED_NAMES = frozenset({
+    "全新", "上品", "光環", "典範", "基板", "宏觀", "大中", "大同", "至上", "景美",
+    "順德", "華東", "長興", "永光", "好德", "光罩", "品安",
+})
+
 # 序列化對 processed_docs.jsonl / seen_urls.txt 的寫入，防止併發 append 造成黏行
 _jsonl_write_lock = threading.Lock()
 
 class ETLPipeline:
     def __init__(self, seed_entities: List[str], output_dir: str = "data/processed"):
-        self.seed_entities = [entity.lower() for entity in seed_entities]
+        self.seed_entities = sorted(
+            {e.strip().lower() for e in seed_entities if e and e.strip()} - AMBIGUOUS_SEED_NAMES
+        )
+        # 英數名稱（ASML、Intel）以字界比對，避免 "arm" 命中 "farm"
+        self._ascii_patterns = {
+            e: re.compile(rf"(?<![0-9a-z]){re.escape(e)}(?![0-9a-z])")
+            for e in self.seed_entities
+            if _ASCII_RE.match(e)
+        }
         self.output_dir = output_dir
         self.history_file = os.path.join(output_dir, "seen_urls.txt")
         self.jsonl_file = os.path.join(output_dir, "processed_docs.jsonl")
@@ -53,11 +78,35 @@ class ETLPipeline:
                     f.write(f"{url}\n")
                     self.seen_urls.add(url)
 
+    def _match_seeds(self, content_lower: str) -> List[str]:
+        # 中文名稱忽略空白比對，讓「SK 海力士」能命中 seed「SK海力士」
+        compact = re.sub(r"\s+", "", content_lower)
+        hits = []
+        for entity in self.seed_entities:
+            pattern = self._ascii_patterns.get(entity)
+            if pattern is not None:
+                if pattern.search(content_lower):
+                    hits.append(entity)
+            elif re.sub(r"\s+", "", entity) in compact:
+                hits.append(entity)
+        # 「台積」被「台積電」完整包含時只算一個實體，避免同一家公司被算兩次
+        return [h for h in hits if not any(h != o and h in o for o in hits)]
+
+    @staticmethod
+    def _is_weak(entity: str) -> bool:
+        return len(entity) <= WEAK_SEED_MAX_LEN and not _ASCII_RE.match(entity)
+
     def _co_occurrence_filter(self, content: str) -> List[str]:
-        """檢查文章是否包含至少 2 個種子實體，並回傳命中的實體"""
+        """回傳命中的種子實體；只有可信的命中才計入，呼叫端以 >=2 判定是否收錄。
+
+        弱實體（短中文名）僅在文章含有強實體或半導體領域詞時才計入。
+        """
         content_lower = content.lower()
-        hits = [entity for entity in self.seed_entities if entity in content_lower]
-        return hits
+        hits = self._match_seeds(content_lower)
+        strong = [h for h in hits if not self._is_weak(h)]
+        if strong or any(k in content_lower for k in DOMAIN_KEYWORDS):
+            return hits
+        return strong
 
     def process(self, documents: List[SemiconductorDocument]):
         """純過濾：去重 + 共現過濾。不寫任何持久化狀態。

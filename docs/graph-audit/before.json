@@ -1,0 +1,72 @@
+{
+  "generated_at": "2026-12-07T23:19:45",
+  "nodes": 413,
+  "edges": 572,
+  "isolated_nodes": 0,
+  "entity_types": {
+    "organization": 162,
+    "artifact": 72,
+    "concept": 59,
+    "data": 30,
+    "location": 20,
+    "method": 19,
+    "person": 18,
+    "content": 15,
+    "event": 10,
+    "unknown": 6,
+    "naturalobject": 2
+  },
+  "entity_type_compliance_pct": 7.3,
+  "legacy_mappable_nodes": 236,
+  "out_of_schema_nodes": 147,
+  "date_like_event_nodes": 3,
+  "relation_types": {
+    "(none)": 572
+  },
+  "relation_type_compliance_pct": 0.0,
+  "multi_relation_type_edges": 0,
+  "duplicate_entity_groups": 18,
+  "duplicate_entity_examples": {
+    "三星電子": [
+      "Samsung",
+      "三星",
+      "Samsung Electronics"
+    ],
+    "美光": [
+      "美光科技",
+      "Micron"
+    ],
+    "SK海力士": [
+      "SK Hynix",
+      "SK hynix"
+    ],
+    "SanDisk": [
+      "Sandisk"
+    ],
+    "鎧俠": [
+      "Kioxia"
+    ],
+    "南亞科": [
+      "南亞科技"
+    ],
+    "華邦電": [
+      "華邦電子"
+    ],
+    "艾司摩爾": [
+      "ASML"
+    ],
+    "華虹": [
+      "華虹集團"
+    ],
+    "科林研發": [
+      "Lam Research"
+    ]
+  },
+  "corpus_unique_urls": 257,
+  "indexed_docs": 26,
+  "corpus_coverage_pct": 10.1,
+  "doc_status": {
+    "processed": 26
+  },
+  "label": "before"
+}

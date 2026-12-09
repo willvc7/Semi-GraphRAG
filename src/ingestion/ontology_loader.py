@@ -1,5 +1,5 @@
+import hashlib
 import json
-import uuid
 from datetime import datetime
 from src.query.duckdb_impl import DuckDBRepository
 from src.utils.logger import logger
@@ -15,6 +15,11 @@ class OntologyLoader:
         if symbol and str(symbol).strip() != "None" and str(symbol).strip() != "":
             return str(symbol)
         return f"COMP_{node.get('name')}"
+
+    @staticmethod
+    def _edge_id(source_id: str, target_id: str, relation_type: str) -> str:
+        digest = hashlib.sha1(f"{source_id}|{target_id}|{relation_type}".encode("utf-8")).hexdigest()
+        return f"EDGE_{digest[:16]}"
 
     def load_and_transform(self):
         logger.info("Starting static ontology ingestion")
@@ -54,6 +59,8 @@ class OntologyLoader:
         # 處理 Edges 並動態補齊 Category 節點
         category_nodes = set()
         relationships_to_insert = []
+        seen_edge_ids = set()
+        now = datetime.now().isoformat()
         
         for edge in raw_edges:
             source_name = edge.get("source")
@@ -76,9 +83,12 @@ class OntologyLoader:
                     level
                 ))
             
-            edge_id = f"EDGE_{uuid.uuid4().hex[:8]}"
-            now = datetime.now().isoformat()
-            
+            # 以 (source, target, relation) 產生固定 ID，重複載入時才會被 INSERT OR IGNORE 擋下（冪等）
+            edge_id = self._edge_id(source_id, target_raw, "belongs_to")
+            if edge_id in seen_edge_ids:
+                continue  # 來源 JSON 本身的重複邊
+            seen_edge_ids.add(edge_id)
+
             relationships_to_insert.append((
                 edge_id,
                 source_id,
@@ -101,13 +111,32 @@ class OntologyLoader:
                 self.repo.conn.execute(entity_sql, entity)
                 
             # 插入關係表 (Relationships)
+            # 舊版以隨機 UUID 當 edge_id，同一條邊可能已用別的 ID 存在，故再以三元組判斷是否已存在
             relation_sql = """
-                INSERT OR IGNORE INTO Relationships (edge_id, source_id, target_id, relation_type, timestamp, is_current) 
-                VALUES (?, ?, ?, ?, ?, ?);
+                INSERT OR IGNORE INTO Relationships (edge_id, source_id, target_id, relation_type, timestamp, is_current)
+                SELECT ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM Relationships
+                    WHERE source_id = ? AND target_id = ? AND relation_type = ?
+                );
             """
             for rel in relationships_to_insert:
-                self.repo.conn.execute(relation_sql, rel)
-                
+                self.repo.conn.execute(relation_sql, rel + (rel[1], rel[2], rel[3]))
+
+            # 清掉舊版重複載入留下的重複邊（同一三元組只保留一筆），讓重載具自我修復能力
+            removed = self.repo.conn.execute("""
+                DELETE FROM Relationships WHERE edge_id IN (
+                    SELECT edge_id FROM (
+                        SELECT edge_id, ROW_NUMBER() OVER (
+                            PARTITION BY source_id, target_id, relation_type ORDER BY edge_id
+                        ) AS rn
+                        FROM Relationships
+                    ) WHERE rn > 1
+                );
+            """).fetchone()
+            if removed and removed[0]:
+                logger.warning(f"移除 {removed[0]} 筆重複的 ontology 關係邊")
+
             self.repo.conn.execute("COMMIT;")
             logger.info("Ontology loaded with Chinese Category Names and Layers!", 
                         entities=len(entities_to_insert), 
@@ -116,6 +145,8 @@ class OntologyLoader:
         except Exception as e:
             self.repo.conn.execute("ROLLBACK;")
             logger.error("Failed to insert ontology to DB", error=str(e))
+            # 不可吞錯：/admin/ontology/reload 需據此回傳 500，而非假的 success
+            raise
 
 if __name__ == "__main__":
     loader = OntologyLoader("data/ontology/static_ontology.json")

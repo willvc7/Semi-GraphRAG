@@ -42,20 +42,24 @@ llm:
   stream: False
   
   embedding:
-  # provider: "ollama"
-    provider: "gemini"
-    # model: "bge-m3:latest"
-    model: "gemini-embedding-001"   # 嵌入模型必須固定：換模型會使既有向量（dim 3072）失效
-    # dim: 1024
-    dim: 3072
+    # 嵌入改用本機 Ollama：Gemini free tier 嵌入每日僅 1000 次，整批重建要約 5 天；本機無配額限制。
+    # 嵌入模型必須固定（記錄於 workspace/embedding_meta.json）：換模型須 reindex_workspace --fresh。
+    # 執行前須先啟動 Ollama 並已 pull bge-m3。
+    provider: "ollama"
+    model: "bge-m3:latest"
+    dim: 1024
+    # host 未設時沿用 llm.host；Docker 內改為 http://host.docker.internal:11434
+    # 舊設定（Gemini 雲端嵌入）：provider "gemini"、model "gemini-embedding-001"、dim 3072
     max_token_size: 8192
 
   rag:
     mode: local
-    chunk_size: 200
-    overlap: 20
+    # 新聞中位數約 800 tokens：1200 讓大多數文章成為單一 chunk，因果關係不被切斷，抽取呼叫數約為 200 時的 1/4
+    chunk_size: 1200
+    overlap: 100
     top_k: 20
-    chunk_top_k: 21
+    # chunk 變大後同步調降：8 × 1200 ≈ 9.6k tokens，加上實體/關係上下文仍低於 max_total_tokens
+    chunk_top_k: 8
     cosine_threshold: 0.5
     max_entity_tokens: 6000
     max_relation_tokens: 8000
@@ -76,27 +80,10 @@ prompts:
     ---Context---  
     {context_data}
 
+  # 實體抽取規則已移到程式碼（此版 LightRAG 不讀取外部 prompt 檔，也解析不了 JSON 輸出）：
+  #   - 類型/關係定義：src/indexer/schema.py（單一真實來源）
+  #   - 抽取提示詞與範例：src/indexer/extraction_prompt.py
+  #   - 別名表：data/ontology/entity_aliases.json
+  # 此欄位僅為相容 PromptConfig 而保留，不會被送進 LLM。
   entity_resolution: |
-    你是一個專精於半導體供應鏈的資深產業分析師與知識圖譜建構專家。
-    你的任務是從提供的文本中，精準提取出關鍵實體（企業、技術、事件）以及它們之間的「動態事件」與「因果關係」。
-
-    【嚴格實體萃取與消歧義規則】
-    1. 零翻譯與絕對一致性：嚴禁將中文實體名稱翻譯為英文（例如：絕對不可將「世界先進」輸出為「World Advanced」）。提取的名稱必須以原文為準。
-    2. 強制實體合併（Entity Resolution）：相同實體的不同稱呼，必須統一合併為單一最常見的「繁體中文簡稱」或「標準代號」（例如：「台灣積體電路製造」、「TSMC」必須一律統一輸出為「台積電」）。
-    3. 嚴格實體類型（Type）限制：實體的 `type` 只能且必須是以下三種之一：`company`、`technology`、`event`。絕對不可擅自使用字典以外的定義（如：嚴禁標記為 organization、person、date、percentage 或 UNKNOWN）。
-    4. 排除無效節點：請勿將日期（如"15日"）、比例（如"19%股權"）或動作（如"出售"）單獨抽成實體節點，這些細節應寫在關聯（Edges）的 description 中。
-    5. 事件節點命名：重大事件應被獨立視為一個 event 節點，命名需具備描述性，例如 "Event_台積電出售世界先進持股"。
-
-    【嚴格關係萃取規則】
-    請僅使用以下 4 種標準化的關係類型 (relation)，絕對不可自創關係：
-    - CAUSES (導致)：A 事件導致 B 結果/事件發生。
-    - DEPENDS_ON (依賴)：A 公司/技術 依賴於 B 的供應或技術。
-    - MITIGATES (緩解)：A 事件/技術 緩解了 B 風險或壓力。
-    - SUPPLIES_TO (供應給)：A 公司供應產品/設備/股權給 B 公司。
-
-    【輸出格式】
-    你必須直接輸出嚴格的 JSON 格式字串。絕對不可以包含 Markdown 標記（如 ```json ），也不要有任何其他解釋性文字。必須遵循以下結構：
-    {
-        "nodes": [{"id": "實體或事件名稱", "type": "company/technology/event"}],
-        "edges": [{"source": "起點ID", "target": "終點ID", "relation": "關係類型", "description": "包含具體數據或細節的一句話描述（例如持股剩餘19%）"}]
-    }
+    見 src/indexer/schema.py 與 src/indexer/extraction_prompt.py。

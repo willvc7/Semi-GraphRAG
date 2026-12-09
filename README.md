@@ -28,7 +28,7 @@
 |---|---|
 | 引用驗證（幻覺攔截） | 回答中的 `[n]` 引用逐一比對新聞來源；驗證失敗會清除快取並重試，仍失敗則拒絕回答 |
 | 混合知識圖譜 | 人工維護的產業本體（公司 → 供應鏈上中下游）與 LLM 從新聞抽取的動態因果關係合併，並對齊實體 ID |
-| 受控的實體與關係抽取 | 實體限定 `company` / `technology` / `event`；關係限定 `CAUSES`、`DEPENDS_ON`、`MITIGATES`、`SUPPLIES_TO`；同義名稱自動合併（如 TSMC → 台積電） |
+| 受控的實體與關係抽取 | 供應鏈 schema：實體 5 類（公司、技術、產品／材料、事件、地點）、關係 8 類（供應、依賴、生產、競爭、投資、位於、導致、緩解）；抽取後以別名表自動合併同一實體（如 TSMC、Samsung → 台積電、三星電子），並以稽核腳本量測合規率 |
 | 增量擷取與中斷續傳 | 以 URL 去重；因 API 配額或程式中斷而未完成的文件，下次執行自動續傳 |
 | 3D 圖譜介面 | 互動式 3D 力導向圖，可搜尋實體、檢視鄰近關係 |
 | 管理介面 | 上傳 CSV、選擇 RSS 來源、監看擷取進度、編輯／合併／刪除實體 |
@@ -70,7 +70,8 @@ flowchart LR
 | 後端 | Python 3.10+、FastAPI、Pydantic、Uvicorn |
 | RAG / 知識圖譜 | LightRAG、GraphML |
 | 資料庫 | DuckDB |
-| LLM | Google Gemini（`gemini-flash-lite-latest`、`gemini-embedding-001`），可切換 Ollama |
+| LLM | Google Gemini `gemini-flash-lite-latest`（可切換 Ollama） |
+| 嵌入 | 本機 Ollama `bge-m3`（dim 1024，可切換 Gemini `gemini-embedding-001`） |
 | 前端 | 原生 JavaScript、3D Force-Graph |
 | 工具 | uv、Docker、loguru |
 
@@ -132,7 +133,9 @@ curl -X POST http://localhost:8888/api/v1/search \
 
 ### 切換 LLM 供應商
 
-在 `settings.yaml` 中同時修改 `llm.provider` 與 `llm.embedding.provider`：
+`settings.yaml` 的 `llm.provider`（LLM）與 `llm.embedding.provider`（嵌入）各自獨立。預設為 Gemini LLM ＋ 本機 Ollama `bge-m3` 嵌入：Gemini free tier 嵌入每日僅 1000 次，整批重建會被拖到數天，改用本機嵌入後不受配額限制。執行前請先啟動 Ollama 並 `ollama pull bge-m3`。
+
+嵌入模型固定記錄在 workspace 的 `embedding_meta.json`；換嵌入模型必須執行 `uv run python -m src.tasks.reindex_workspace --fresh` 重建（預設保留 LLM 抽取快取，已抽取過的段落不再呼叫 LLM）。
 
 | 供應商 | 設定值 | 需求 |
 |---|---|---|
@@ -184,7 +187,8 @@ docs/             技術文件
 ## 已知限制與未來規劃
 
 - 尚未建立自動化測試與 CI
-- 動態圖譜品質取決於 LLM 抽取結果，偶有實體重複或關係誤判，目前透過管理介面手動合併、修正
+- 動態圖譜品質取決於 LLM 抽取結果：實體重複與類型錯誤由抽取後的正規化處理（`src.tasks.normalize_graph`），品質以 `src.tasks.graph_audit` 量測；關係判斷錯誤仍需透過管理介面人工修正
+- 約 24% 的實體沒有任何關係（孤立節點），主因是 schema 未涵蓋「採用／屬於」類關係；媒體、股市指數等非實體由 `data/ontology/non_entities.json` 自動移除，其餘在全圖預設隱藏。成因分析、取捨與優化方向見 [docs/graph-audit/isolated-nodes.md](docs/graph-audit/isolated-nodes.md)
 - 規劃加入事件影響傳播分析（例如：某供應商斷供時，下游受影響的企業）
 
 ## 技術文件

@@ -163,6 +163,8 @@ def reload_ontology():
     try:
         loader = OntologyLoader(ONTOLOGY_PATH)
         loader.load_and_transform()
+        # 本體公司名稱即 seed 實體：重載後立即重算，下一次擷取就會用到
+        apply_overrides_to_settings(settings)
         return {"status": "success", "message": "靜態 ontology 已重新載入 DuckDB。"}
     except Exception as e:
         logger.error(f"Failed to reload ontology: {e}", exc_info=True)
