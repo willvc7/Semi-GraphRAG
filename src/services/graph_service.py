@@ -74,9 +74,11 @@ class GraphService:
 
     async def export_hybrid_graph(self, mode: str = "full", top_companies: int = 30) -> Dict[str, List[Dict[str, Any]]]:
         logger.info("Exporting hybrid graph for 3D visualization (mode={mode}, top_companies={top})", mode=mode, top=top_companies)
-        repo = DuckDBRepository()
         try:
-            db_nodes = repo.get_nodes()
+            # 先讀完 DuckDB 就關閉連線，再做耗時的 GraphML 解析，不在解析期間佔著檔案鎖
+            with DuckDBRepository() as repo:
+                db_nodes = repo.get_nodes()
+                links = repo.get_edges()
             nodes_dict = {}
             name_to_id_map = {}
             
@@ -90,7 +92,6 @@ class GraphService:
                 if ent_name:
                     name_to_id_map[ent_name] = ent_id
             
-            links = repo.get_edges()
             G = await asyncio.to_thread(_sync_read_graphml)
             
             if G is not None:

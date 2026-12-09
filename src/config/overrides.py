@@ -98,11 +98,8 @@ def _db_entity_names(db_path: str) -> List[str]:
         return []
     try:
         from src.query.duckdb_impl import DuckDBRepository
-        repo = DuckDBRepository()
-        try:
+        with DuckDBRepository() as repo:
             return [n["name"] for n in repo.get_nodes() if n.get("name")]
-        finally:
-            repo.conn.close()
     except Exception as e:
         logger.info(f"[Settings] 無法從 DuckDB 抓取實體名稱，將僅使用 YAML 與自訂 seed：{e}")
         return []

@@ -4,8 +4,25 @@ from fastapi import HTTPException, Depends
 from src.utils.logger import logger
 from src.config.settings import settings
 from src.query.doc_repository import DocumentRepository, get_document_repository
-from src.indexer.engine import GraphIndexer
+from src.indexer.engine import GraphIndexer, QueryFailedError
 from src.api.models import SearchResponse, SourceItem
+
+def describe_service_failure(message: str) -> str:
+    """把 LightRAG 回報的原始錯誤轉成使用者看得懂、指向正確原因的訊息。
+
+    舊版一律說「LLM 過載或配額用盡」，但 Ollama 嵌入服務沒開也是同一個訊息，會讓人查錯方向。
+    """
+    text = (message or "").lower()
+    if "ollama" in text:
+        return "無法連線到 Ollama 服務（嵌入模型在本機執行），請確認 Ollama 已啟動且已下載所需模型後再試。"
+    if re.search(r"\b429\b", text) or "resource_exhausted" in text or "quota" in text:
+        return "LLM 配額已用盡，請稍後或隔天再試。"
+    if re.search(r"\b503\b", text) or "unavailable" in text or "overloaded" in text:
+        return "LLM 服務目前過載，請稍後再試。"
+    if re.search(r"\b404\b", text) or "not_found" in text:
+        return "找不到設定的 LLM 模型，請檢查 settings.yaml 的模型名稱。"
+    return "LLM 服務暫時無法回應（可能是模型過載、配額用盡或模型名稱無效），請查看伺服器日誌後再試。"
+
 
 # =====================================================================
 # Singleton Instance & Dependency Injection for Indexer
@@ -61,13 +78,20 @@ class SearchService:
         full_answer = ""
         real_sources_map = {}
         llm_failed = False  # 最近一次嘗試是否因 LLM 服務錯誤（而非引用驗證）失敗
+        failure_message = ""  # LightRAG 回報的原始錯誤，用來判斷是嵌入還是 LLM 出問題
 
         while attempt < max_retries:
             attempt += 1
             llm_failed = False
             logger.info(f"Generating answer attempt {attempt}/{max_retries}")
             try:
-                answer_obj = await self.indexer.query(query_text, **query_kwargs)
+                try:
+                    answer_obj = await self.indexer.query(query_text, **query_kwargs)
+                except QueryFailedError as e:
+                    llm_failed = True
+                    failure_message = str(e)
+                    logger.warning(f"Attempt {attempt}: 查詢失敗（{describe_service_failure(failure_message)}）")
+                    continue
 
                 # LightRAG 在 LLM 呼叫失敗（503 過載、404 模型不存在、配額用盡）時
                 # 會吞掉例外並回傳 None，需與「回答缺少引用」區分開來
@@ -187,7 +211,7 @@ class SearchService:
             if llm_failed:
                 raise HTTPException(
                     status_code=502,
-                    detail="LLM 服務暫時無法回應（可能是模型過載、配額用盡或模型名稱無效），請查看伺服器日誌後再試。",
+                    detail=describe_service_failure(failure_message),
                 )
             raise HTTPException(status_code=500, detail="無法產生具備有效參考來源的回答，請調整您的問題或稍後再試。")
         
@@ -241,7 +265,11 @@ class SearchService:
         引用驗證是為了攔截 LLM 生成內容中的幻覺引用；上下文是檢索結果本身、不含任何生成的主張，
         也不會有 References 區塊，若照常驗證必定失敗（舊行為：此參數一律回 500）。
         """
-        context = await self.indexer.query(query_text, **query_kwargs)
+        try:
+            context = await self.indexer.query(query_text, **query_kwargs)
+        except QueryFailedError as e:
+            # 舊版這裡拿到 None 會誤報「找不到相關上下文」(404)
+            raise HTTPException(status_code=502, detail=describe_service_failure(str(e)))
         if inspect.isasyncgen(context):
             context = "".join([chunk async for chunk in context])
         elif inspect.isgenerator(context):

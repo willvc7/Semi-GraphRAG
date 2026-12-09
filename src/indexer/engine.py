@@ -18,6 +18,14 @@ RESPONSE_TYPES = {
 }
 
 
+class QueryFailedError(RuntimeError):
+    """LightRAG 查詢失敗（嵌入或 LLM 服務錯誤）；訊息是 LightRAG 回報的原始錯誤。
+
+    LightRAG 的 aquery 會吞掉例外、只回傳 None，呼叫端分不出是 Ollama 沒開、配額用盡還是模型過載，
+    所以 query 改呼叫 aquery_llm，失敗時把原始訊息包成這個例外拋出。
+    """
+
+
 class GraphIndexer:
     """
     半導體知識圖譜索引引擎
@@ -40,6 +48,18 @@ class GraphIndexer:
         self.cache_manager: LightRAGCacheManager = None
         
         logger.info(f"GraphIndexer singleton instance created (Provider: {settings.llm.provider.lower()})")
+
+    async def close(self):
+        """伺服器關閉時呼叫 LightRAG 官方的 finalize_storages()。
+
+        目前的 JSON / NetworkX / nano-vectordb 儲存在每次查詢、刪快取、編輯後都會立即落盤，
+        這裡主要是照 LightRAG 的生命週期收尾；換成資料庫型儲存（Postgres、Neo4j）時會關閉連線池。
+        """
+        if not self._initialized or self.rag is None:
+            return
+        await self.rag.finalize_storages()
+        self._initialized = False
+        logger.info("LightRAG storages finalized")
 
     async def ensure_initialized(self):
         """確保 LightRAG 已正確初始化"""
@@ -232,7 +252,16 @@ class GraphIndexer:
                 if key not in ["mode", "only_need_context", "user_prompt"]:
                     setattr(param, key, value)
                     
-            return await self.rag.aquery(query, param)
+            # 不用 aquery：它把 aquery_llm 的 failure 狀態與錯誤訊息丟掉，只剩 None
+            result = await self.rag.aquery_llm(query, param)
+            if result.get("status") == "failure":
+                raise QueryFailedError(result.get("message") or "Query failed")
+            llm_response = result.get("llm_response") or {}
+            if llm_response.get("is_streaming"):
+                return llm_response.get("response_iterator")
+            return llm_response.get("content", "")
+        except QueryFailedError:
+            raise  # LightRAG 已記錄錯誤，不重複寫 traceback
         except Exception as e:
             logger.error(f"Query failed: {e}", exc_info=True)
             raise

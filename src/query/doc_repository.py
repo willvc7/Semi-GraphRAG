@@ -52,7 +52,7 @@ class DocumentRepository:
 
                                 cache[news_url] = {
                                     "url": news_url,
-                                    "title": content[:40] + "..." if len(content) > 40 else content
+                                    "title": title_from_content(content),
                                 }
                     return cache
                 # 將耗時的磁碟 I/O 操作放入 ThreadPool 執行，避免阻塞 Event Loop
@@ -83,6 +83,21 @@ class DocumentRepository:
                 matched_results[target] = self._cache[target]
                 continue
         return matched_results
+
+TITLE_MAX_CHARS = 60
+
+
+def title_from_content(content: str) -> str:
+    """文件標題 = 內文第一行。
+
+    JSONL 沒有獨立的 title 欄位：RSS 與 CSV 擷取都把內文存成「標題 + 換行 + 摘要」。
+    舊版取內文前 40 字，標題較短時會把換行和摘要開頭一起帶進參考文獻（「…項目⏎隨著…」）。
+    """
+    first_line = content.strip().split("\n", 1)[0].strip()
+    if len(first_line) > TITLE_MAX_CHARS:
+        return first_line[:TITLE_MAX_CHARS] + "…"
+    return first_line
+
 
 # =====================================================================
 # Singleton Instance & Dependency Injection

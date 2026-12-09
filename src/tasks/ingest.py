@@ -109,9 +109,11 @@ async def run_ingestion_pipeline(
         # 排隊等待：若前一個擷取仍在執行，此 job 會等待其完成
         if _pipeline_lock.locked():
             logger.info("Previous ingestion still running; queuing this job (job_id={})", job_id)
-            await _report_progress(job_id, stage="waiting_for_previous")
+            # status 也要改成 queued：前端依 status 顯示「排隊中」，只改 stage 會一直顯示執行中
+            await _report_progress(job_id, status="queued", stage="waiting_for_previous")
 
         async with _pipeline_lock:
+            await _report_progress(job_id, status="running", stage="running")
             return await _run_pipeline_locked(
                 feed_urls=feed_urls,
                 csv_paths=csv_paths,
