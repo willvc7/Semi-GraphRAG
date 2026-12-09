@@ -94,6 +94,7 @@ class GraphService:
             G = await asyncio.to_thread(_sync_read_graphml)
             
             if G is not None:
+                merged_count = 0
                 for node_id, data in G.nodes(data=True):
                     clean_id = normalize_id(node_id)
                     
@@ -105,7 +106,9 @@ class GraphService:
                     target = name_to_id_map.get(clean_id) or clean_id
                     
                     if target in nodes_dict:
-                        logger.info(f"合併節點 GraphML ID '{clean_id}' -> DB ID '{target}'")
+                        # 每個對齊節點都印 INFO 會讓一次匯出產生上千行日誌；逐筆細節降為 DEBUG，總數另印一行
+                        logger.debug(f"合併節點 GraphML ID '{clean_id}' -> DB ID '{target}'")
+                        merged_count += 1
                         nodes_dict[target]["entity_type"] = ent_type
                         nodes_dict[target]["group"] = "dynamic"
                     else:
@@ -116,7 +119,8 @@ class GraphService:
                             "entity_type": ent_type,
                             "group": "dynamic"
                         }
-                
+                logger.info(f"GraphML 節點對齊 DuckDB 本體：{merged_count} 個")
+
                 # graphml 的 source/target 只是 LightRAG 排序後的字母順序，方向要另外從原始抽取輸出還原
                 try:
                     direction_index = await load_direction_index(WORKSPACE_DIR, list(G.nodes))

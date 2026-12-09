@@ -3,7 +3,7 @@ import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -81,6 +81,12 @@ app.include_router(router, prefix="/api/v1")
 static_dir = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(static_dir, exist_ok=True)
 app.mount("/graph-view", StaticFiles(directory=static_dir, html=True), name="static")
+
+
+@app.get("/", include_in_schema=False)
+async def root_redirect():
+    """直接開 http://localhost:8888 時導向圖譜介面（原本回 404）"""
+    return RedirectResponse(url="/graph-view/")
 
 
 if __name__ == "__main__":

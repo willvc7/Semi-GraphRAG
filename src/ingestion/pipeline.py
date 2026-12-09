@@ -75,6 +75,9 @@ class ETLPipeline:
         with _jsonl_write_lock:
             with open(self.history_file, 'a', encoding='utf-8') as f:
                 for url in new_urls:
+                    # 逐筆檢查（而非事先過濾一次）：同批次內的重複 URL 也只寫一行
+                    if url in self.seen_urls:
+                        continue
                     f.write(f"{url}\n")
                     self.seen_urls.add(url)
 
@@ -115,11 +118,15 @@ class ETLPipeline:
         LightRAG 提交成功後才執行，確保 checkpoint 不會早於實際索引。
         """
         valid_docs = []
+        # 同一批次內也要以 URL 去重：多個 RSS 來源（或 RSS 與 CSV）常抓到同一篇，
+        # 舊版只比對 seen_urls（要 commit 後才更新），同一篇會被送進 LightRAG 並寫進 JSONL 多次
+        batch_urls = set()
 
         for doc in documents:
-            if doc.source_url in self.seen_urls:
+            if doc.source_url in self.seen_urls or doc.source_url in batch_urls:
                 logger.debug(f"Skipping duplicate URL: {doc.source_url}")
                 continue
+            batch_urls.add(doc.source_url)
 
             hits = self._co_occurrence_filter(doc.content)
 
@@ -158,13 +165,15 @@ class ETLPipeline:
     def _save_to_jsonl(self, documents: List[SemiconductorDocument]):
         if not documents:
             return
-        new_entries = [doc for doc in documents if doc.source_url not in self.jsonl_urls]
-        if not new_entries:
+        if all(doc.source_url in self.jsonl_urls for doc in documents):
             return
         with _jsonl_write_lock:
             self._ensure_trailing_newline(self.jsonl_file)
             with open(self.jsonl_file, 'a', encoding='utf-8', newline='\n') as f:
-                for doc in new_entries:
+                for doc in documents:
+                    # 逐筆檢查：舊版在迴圈前過濾一次，同批次的重複 URL 會全部寫入
+                    if doc.source_url in self.jsonl_urls:
+                        continue
                     f.write(doc.model_dump_json() + '\n')
                     self.jsonl_urls.add(doc.source_url)
         # 寫後驗證：若檔案出現黏行/畸形行/CRLF 混用，立即修復

@@ -158,6 +158,16 @@ curl -X POST http://localhost:8888/api/v1/search \
 | `POST` | `/api/v1/entities/merge` | 合併重複實體 |
 | `DELETE` | `/api/v1/entities/{entity_name}` | 刪除實體及其關係 |
 
+`/api/v1/search` 請求欄位（除 `query` 外皆選填，未指定時用 `settings.yaml`）：
+
+| 欄位 | 值 | 說明 |
+|---|---|---|
+| `query` | 字串，1–500 字 | 問題 |
+| `mode` | `local` / `global` / `hybrid` / `naive` / `mix` | 檢索模式 |
+| `response_length` | `short` / `bullets` / `detailed` | 回答長度：單段簡答、條列重點、多段落。以提示詞控制篇幅，不截斷回答 |
+| `temperature` | 0–1 | 生成溫度。快取不區分溫度，同一題重問會直接回傳快取的回答 |
+| `only_need_context` | `true` / `false` | 只回傳檢索到的上下文，不呼叫 LLM |
+
 回應範例（`/api/v1/search`）：
 
 ```json
@@ -165,8 +175,7 @@ curl -X POST http://localhost:8888/api/v1/search \
   "answer": "台積電擴大先進封裝產能，以因應 AI 晶片需求 [1]",
   "used_sources": [
     { "citation_id": 1, "doc_id": "csv_ab12cd34", "url": "https://...", "title": "..." }
-  ],
-  "retrieved_but_unused": []
+  ]
 }
 ```
 
