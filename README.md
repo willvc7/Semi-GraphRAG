@@ -100,6 +100,8 @@ docker compose run --rm lightrag-app python -m src.ingestion.ontology_loader
 docker compose up --build
 ```
 
+> 若網路有 HTTPS 檢查（例如企業的 Zscaler），建置時會出現 `invalid peer certificate: UnknownIssuer`：把該根憑證放進 `docker/certs/`（說明見該資料夾的 README）後重新建置即可。
+
 啟動後可開啟：
 
 - 3D 圖譜介面：<http://localhost:8888/graph-view>

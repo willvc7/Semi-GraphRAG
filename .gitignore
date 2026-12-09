@@ -21,6 +21,10 @@ env/
 # --- Secrets ---
 .env
 
+# --- Local extra CA certificates for Docker builds (e.g. corporate TLS inspection) ---
+docker/certs/*
+!docker/certs/README.md
+
 # --- Runtime artifacts ---
 logs/
 

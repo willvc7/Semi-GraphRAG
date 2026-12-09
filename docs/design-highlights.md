@@ -152,4 +152,8 @@
   - 依 `uv.lock` 以 `--frozen` 安裝；虛擬環境放在 `/opt/venv`，避免被 bind-mount 蓋掉。
   - Ollama 位址以 `LLM_HOST`、`EMBEDDING_HOST` 環境變數覆寫，不必改 yaml。
   - 設定錯誤時最多重試 3 次，不會無限重啟洗版。
+  - uv 映像檔固定版本（0.11.15），與本機一致，建置可重現。
+  - **乾淨環境實測抓出的隱性相依**：LightRAG 的 ollama 模組在 import 時才用 pipmaster 動態安裝 `ollama`，不在其相依清單中。本機 venv 早已被動態裝過，所以從沒出錯；但 uv 建立的容器 venv 沒有 pip，服務直接起不來。已在 `pyproject.toml` 明確宣告。這正是「只在開發機上測過」的典型盲點，也是容器化測試的價值。
+  - **企業 TLS 檢查相容**：`docker/certs/` 放入的根憑證（如 Zscaler）會加入系統信任清單，並以 `SSL_CERT_FILE` / `REQUESTS_CA_BUNDLE` 讓 uv、httpx 改用系統清單。憑證檔已 gitignore；資料夾為空時行為不變。
+  - 2026-12-09 實測：映像檔建置成功，容器內連主機 Ollama 嵌入、呼叫 Gemini 回答，引用驗證一次通過（約 11 秒）。
 - **孤立節點分析**（[isolated-nodes.md](graph-audit/isolated-nodes.md)）：約 24% 的孤立節點被追溯到原始抽取輸出，確認是 schema 表達力的限制，而不是程式錯誤，並記錄了改善選項。
