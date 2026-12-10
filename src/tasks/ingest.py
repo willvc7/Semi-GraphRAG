@@ -1,5 +1,6 @@
 import asyncio
 from typing import List, Optional
+from src.utils.errors import public_failure_reason
 from src.utils.logger import logger
 from src.ingestion.scrapers.rss_scraper import RssScraper
 from src.ingestion.scrapers.csv_scraper import CsvScraper
@@ -123,5 +124,5 @@ async def run_ingestion_pipeline(
             )
 
     except Exception as e:
-        logger.error("Background ingestion pipeline failed", exc_info=True)
-        return {"status": "error", "reason": str(e)}
+        logger.error(f"Background ingestion pipeline failed (job_id={job_id})", exc_info=True)
+        return {"status": "error", "reason": public_failure_reason(e, job_id)}

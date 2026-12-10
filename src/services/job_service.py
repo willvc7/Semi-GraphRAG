@@ -6,6 +6,7 @@ import uuid
 from typing import Awaitable, Callable, Dict, List, Optional, Set
 
 from src.config.settings import settings
+from src.utils.errors import public_failure_reason
 from src.utils.logger import logger
 
 STATUS_QUEUED = "queued"
@@ -178,7 +179,8 @@ class JobService:
             logger.error(f"Job {record.job_id} ({record.kind}) failed: {e}", exc_info=True)
             record.status = STATUS_FAILED
             record.stage = "failed"
-            record.reason = str(e)
+            # 原始例外只進日誌：GET /ingest/jobs 不需驗證，str(e) 可能含路徑等內部細節
+            record.reason = public_failure_reason(e, record.job_id)
         finally:
             record.finished_at = time.time()
             self._persist()

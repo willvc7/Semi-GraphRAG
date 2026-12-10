@@ -42,13 +42,25 @@ async def test_failed_result_marks_job_failed(service):
         return {"status": "error", "reason": "missing_sources_or_seed_entities"}
 
     async def boom(job_id):
-        raise RuntimeError("kaboom")
+        raise FileNotFoundError(r"C:\secret\internal\path\news.csv")
+
+    async def quota(job_id):
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
 
     a = await service.submit("x", bad)
     b = await service.submit("x", boom)
+    c = await service.submit("x", quota)
     await asyncio.sleep(0.01)
     assert (service.get(a).status, service.get(a).reason) == ("failed", "missing_sources_or_seed_entities")
-    assert (service.get(b).status, service.get(b).reason) == ("failed", "kaboom")
+
+    # 未知例外：只回傳例外類型與 job_id，內部路徑不可出現在公開的 job 紀錄裡
+    reason_b = service.get(b).reason
+    assert service.get(b).status == "failed"
+    assert "secret" not in reason_b
+    assert "FileNotFoundError" in reason_b and b in reason_b
+
+    # 已知原因照樣給使用者可行動的提示
+    assert "配額" in service.get(c).reason
 
 
 async def test_restart_marks_unfinished_jobs_interrupted(service):

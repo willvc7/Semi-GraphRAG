@@ -6,22 +6,9 @@ from src.config.settings import settings
 from src.query.doc_repository import DocumentRepository, get_document_repository
 from src.indexer.engine import GraphIndexer, QueryFailedError
 from src.api.models import SearchResponse, SourceItem
-
-def describe_service_failure(message: str) -> str:
-    """把 LightRAG 回報的原始錯誤轉成使用者看得懂、指向正確原因的訊息。
-
-    舊版一律說「LLM 過載或配額用盡」，但 Ollama 嵌入服務沒開也是同一個訊息，會讓人查錯方向。
-    """
-    text = (message or "").lower()
-    if "ollama" in text:
-        return "無法連線到 Ollama 服務（嵌入模型在本機執行），請確認 Ollama 已啟動且已下載所需模型後再試。"
-    if re.search(r"\b429\b", text) or "resource_exhausted" in text or "quota" in text:
-        return "LLM 配額已用盡，請稍後或隔天再試。"
-    if re.search(r"\b503\b", text) or "unavailable" in text or "overloaded" in text:
-        return "LLM 服務目前過載，請稍後再試。"
-    if re.search(r"\b404\b", text) or "not_found" in text:
-        return "找不到設定的 LLM 模型，請檢查 settings.yaml 的模型名稱。"
-    return "LLM 服務暫時無法回應（可能是模型過載、配額用盡或模型名稱無效），請查看伺服器日誌後再試。"
+# 舊版一律說「LLM 過載或配額用盡」，Ollama 嵌入服務沒開也是同一句，會讓人查錯方向；
+# 分類邏輯與背景擷取共用，放在 src/utils/errors.py
+from src.utils.errors import describe_service_failure
 
 
 # =====================================================================
