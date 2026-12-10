@@ -3,7 +3,7 @@ name = "semi-graphrag"
 version = "0.1.0"
 description = "Semiconductor Supply Chain Causal Graph System"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.100.0",
     "uvicorn>=0.22.0",
@@ -24,3 +24,16 @@ dependencies = [
     # uv 建立的 venv 沒有 pip，容器內動態安裝必定失敗（嵌入走 Ollama，服務直接起不來），故明確宣告
     "ollama>=0.6.5",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 程式一律以 src.* 匯入，必須從 repo 根目錄執行
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

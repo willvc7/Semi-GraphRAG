@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.11 = Docker 映像檔版本；3.13 = 本機開發版本
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+
+      # --frozen：uv.lock 是唯一的相依來源，與 pyproject.toml 不一致時直接失敗
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Compile check
+        run: uv run python -m compileall -q src
+
+      # 測試不需要 LLM、Ollama、GEMINI_API_KEY 或 data/ 下的語料
+      - name: Run tests
+        run: uv run pytest -q
