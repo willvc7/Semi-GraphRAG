@@ -7,7 +7,8 @@ from fastapi import HTTPException
 
 from src.config.settings import settings
 from src.indexer.engine import QueryFailedError
-from src.services.search_service import SearchService, describe_service_failure
+from src.services.search_service import SearchService
+from src.utils.errors import describe_service_failure, public_failure_reason
 
 URL_A = "https://example.com/news/tsmc_cowos"  # 含底線：驗證時不可被當成 Markdown 強調符號剝掉
 URL_B = "https://example.com/news/samsung-hbm4"
@@ -177,3 +178,10 @@ async def test_context_only_service_failure_is_502_not_404():
 )
 def test_describe_service_failure(message, expected):
     assert expected in describe_service_failure(message)
+
+
+def test_public_failure_reason_hides_internal_details():
+    reason = public_failure_reason(PermissionError("denied: /srv/app/data/index_output/semi_graph.duckdb"), "abc123")
+    assert "/srv" not in reason
+    assert "PermissionError" in reason and "abc123" in reason
+    assert "Ollama" in public_failure_reason(ConnectionError("Failed to connect to Ollama"), "abc123")
