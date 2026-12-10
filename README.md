@@ -2,7 +2,7 @@
 
 **半導體供應鏈因果知識圖譜 RAG 系統**：從新聞中抽取企業、技術與事件之間的因果關係，建成知識圖譜，並提供**每個答案都附可驗證來源**的問答服務。
 
-![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
@@ -67,7 +67,7 @@ flowchart LR
 
 | 類別 | 技術 |
 |---|---|
-| 後端 | Python 3.10+、FastAPI、Pydantic、Uvicorn |
+| 後端 | Python 3.11+、FastAPI、Pydantic、Uvicorn |
 | RAG / 知識圖譜 | LightRAG、GraphML |
 | 資料庫 | DuckDB |
 | LLM | Google Gemini `gemini-flash-lite-latest`（可切換 Ollama） |
@@ -77,7 +77,7 @@ flowchart LR
 
 ## 快速開始
 
-**需求**：Python 3.10+、[uv](https://docs.astral.sh/uv/)、Gemini API key（LLM）、本機 [Ollama](https://ollama.com/) 並已 `ollama pull bge-m3`（嵌入；未啟動時服務無法啟動）
+**需求**：Python 3.11+、[uv](https://docs.astral.sh/uv/)、Gemini API key（LLM）、本機 [Ollama](https://ollama.com/) 並已 `ollama pull bge-m3`（嵌入；未啟動時服務無法啟動）
 
 ```bash
 # 1. 安裝相依套件
@@ -109,6 +109,14 @@ docker compose up --build
 - API 文件（Swagger）：<http://localhost:8888/api/docs>（開發模式）
 
 > 所有指令需在專案根目錄執行。
+
+### 執行測試
+
+```bash
+uv run pytest
+```
+
+測試只涵蓋不需要 LLM 的純邏輯（引用驗證、共現過濾、CSV 日期解析、關係方向、擷取工作等），不需要 Gemini API key、Ollama 或 `data/` 下的語料。CI 設定在 `.github/workflows/ci.yml`，於 Python 3.11 與 3.13 執行編譯檢查與測試。
 
 ### 第一次使用：匯入範例資料
 
@@ -197,7 +205,7 @@ docs/             技術文件
 
 ## 已知限制與未來規劃
 
-- 尚未建立自動化測試與 CI
+- 自動化測試只涵蓋不需要 LLM 的邏輯；LLM 抽取與回答品質仍靠 `graph_audit` 與人工檢查
 - 動態圖譜品質取決於 LLM 抽取結果：實體重複與類型錯誤由抽取後的正規化處理（`src.tasks.normalize_graph`），品質以 `src.tasks.graph_audit` 量測；關係判斷錯誤仍需透過管理介面人工修正
 - 約 24% 的實體沒有任何關係（孤立節點），主因是 schema 未涵蓋「採用／屬於」類關係；媒體、股市指數等非實體由 `data/ontology/non_entities.json` 自動移除，其餘在全圖預設隱藏。成因分析、取捨與優化方向見 [docs/graph-audit/isolated-nodes.md](docs/graph-audit/isolated-nodes.md)
 - 規劃加入事件影響傳播分析（例如：某供應商斷供時，下游受影響的企業）

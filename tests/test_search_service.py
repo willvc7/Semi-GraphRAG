@@ -1,0 +1,179 @@
+"""SearchService 的引用驗證（防幻覺）與錯誤分類。
+
+用假的 indexer 與文件庫取代 LightRAG 和 processed_docs.jsonl，不呼叫任何 LLM。
+"""
+import pytest
+from fastapi import HTTPException
+
+from src.config.settings import settings
+from src.indexer.engine import QueryFailedError
+from src.services.search_service import SearchService, describe_service_failure
+
+URL_A = "https://example.com/news/tsmc_cowos"  # 含底線：驗證時不可被當成 Markdown 強調符號剝掉
+URL_B = "https://example.com/news/samsung-hbm4"
+
+
+class FakeIndexer:
+    """依序回傳預先排好的結果；元素是例外時就拋出。"""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = []
+        self.invalidated = []
+
+    async def query(self, query_text, **kwargs):
+        self.calls.append(kwargs)
+        result = self.responses.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    async def invalidate_query_cache(self, query):
+        self.invalidated.append(query)
+
+
+class FakeDocRepo:
+    def __init__(self, urls=(URL_A, URL_B)):
+        self.docs = {u: {"url": u, "title": f"標題 {u[-4:]}"} for u in urls}
+
+    async def document_count(self):
+        return len(self.docs)
+
+    async def find_urls_by_titles(self, titles):
+        return {t: self.docs[t] for t in titles if t in self.docs}
+
+
+def answer(body: str, refs: dict[int, str]) -> str:
+    lines = "\n".join(f"- [{n}] {url}" for n, url in refs.items())
+    return f"{body}\n\n### References\n\n{lines}"
+
+
+@pytest.fixture(autouse=True)
+def three_retries(monkeypatch):
+    monkeypatch.setattr(settings.llm.rag, "max_retries", 3)
+
+
+async def search(indexer, repo=None, **kwargs):
+    return await SearchService(repo or FakeDocRepo(), indexer).execute_search("問題", **kwargs)
+
+
+async def test_valid_answer_renumbers_citations_by_first_appearance():
+    indexer = FakeIndexer(answer("三星供應 HBM4 [2]，台積電擴產 CoWoS [1]。", {1: URL_A, 2: URL_B}))
+    result = await search(indexer)
+
+    assert result.answer == "三星供應 HBM4 [1]，台積電擴產 CoWoS [2]。"
+    assert [(s.citation_id, s.url) for s in result.used_sources] == [(1, URL_B), (2, URL_A)]
+    assert indexer.invalidated == []
+
+
+async def test_grouped_citations_are_split():
+    indexer = FakeIndexer(answer("兩家都擴產 [1, 2]。", {1: URL_A, 2: URL_B}))
+    result = await search(indexer)
+    assert result.answer == "兩家都擴產 [1][2]。"
+    assert len(result.used_sources) == 2
+
+
+async def test_unused_reference_entries_are_dropped():
+    indexer = FakeIndexer(answer("台積電擴產 [1]。", {1: URL_A, 2: URL_B}))
+    result = await search(indexer)
+    assert [s.url for s in result.used_sources] == [URL_A]
+
+
+async def test_hallucinated_url_retries_after_invalidating_cache():
+    indexer = FakeIndexer(
+        answer("台積電擴產 [1]。", {1: "https://fake.example/not-in-corpus"}),
+        answer("台積電擴產 [1]。", {1: URL_A}),
+    )
+    result = await search(indexer)
+    assert [s.url for s in result.used_sources] == [URL_A]
+    assert indexer.invalidated == ["問題"]  # 失敗的那次回答要清掉快取，否則重試會拿到同一個幻覺回答
+
+
+@pytest.mark.parametrize(
+    "bad_answer",
+    [
+        "台積電擴產 [1]。",  # 沒有 References 區塊
+        answer("台積電擴產 [美光]。", {1: URL_A}),  # 非數字引用
+        answer("台積電擴產 [1]，三星跟進 [3]。", {1: URL_A}),  # [3] 在 References 裡找不到
+        answer("台積電擴產。", {1: URL_A}),  # 內文完全沒有引用
+    ],
+    ids=["no-references", "non-numeric-tag", "dangling-citation", "no-in-text-citation"],
+)
+async def test_unverifiable_answers_are_rejected(bad_answer):
+    indexer = FakeIndexer(bad_answer, bad_answer, bad_answer)
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 500
+    assert len(indexer.invalidated) == 3
+
+
+async def test_markdown_link_is_not_treated_as_bad_tag():
+    indexer = FakeIndexer(answer("詳見[公告](https://example.com/x)，台積電擴產 [1]。", {1: URL_A}))
+    result = await search(indexer)
+    assert len(result.used_sources) == 1
+
+
+async def test_ollama_failure_reports_ollama_not_llm():
+    error = QueryFailedError("Query failed: Failed to connect to Ollama. Please check that Ollama is running")
+    indexer = FakeIndexer(error, error, error)
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 502
+    assert "Ollama" in exc.value.detail
+
+
+async def test_empty_llm_output_is_a_502():
+    indexer = FakeIndexer(None, "", None)
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 502
+
+
+async def test_transient_failure_then_success():
+    indexer = FakeIndexer(QueryFailedError("503 UNAVAILABLE"), answer("台積電擴產 [1]。", {1: URL_A}))
+    result = await search(indexer)
+    assert len(result.used_sources) == 1
+
+
+async def test_empty_corpus_is_503_without_calling_llm():
+    indexer = FakeIndexer()
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer, repo=FakeDocRepo(urls=()))
+    assert exc.value.status_code == 503
+    assert indexer.calls == []
+
+
+async def test_generation_params_are_passed_through():
+    indexer = FakeIndexer(answer("台積電擴產 [1]。", {1: URL_A}))
+    await search(indexer, mode="hybrid", temperature=0.7, response_length="short")
+    assert indexer.calls[0] == {"mode": "hybrid", "temperature": 0.7, "response_length": "short"}
+
+
+async def test_context_only_skips_citation_validation():
+    indexer = FakeIndexer("-----Entities-----\n台積電 ...")
+    result = await search(indexer, only_need_context=True)
+    assert result.answer.startswith("-----Entities-----")
+    assert result.used_sources == []
+
+
+async def test_context_only_service_failure_is_502_not_404():
+    indexer = FakeIndexer(QueryFailedError("Failed to connect to Ollama"))
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer, only_need_context=True)
+    assert exc.value.status_code == 502
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        ("Failed to connect to Ollama", "Ollama"),
+        ("429 RESOURCE_EXHAUSTED", "配額"),
+        ("You exceeded your current quota", "配額"),
+        ("503 UNAVAILABLE. The model is overloaded", "過載"),
+        ("404 NOT_FOUND models/gemini-x", "模型名稱"),
+        ("request took 1503 ms", "請查看伺服器日誌"),  # 1503 不可被當成 503
+        ("", "請查看伺服器日誌"),
+    ],
+)
+def test_describe_service_failure(message, expected):
+    assert expected in describe_service_failure(message)

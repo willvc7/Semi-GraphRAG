@@ -158,6 +158,7 @@
 
 - **請求追蹤**：每行日誌都帶 correlation ID；背景擷取沿用觸發請求的 ID，可以從一次 API 呼叫追到整個擷取流程。
 - **錯誤訊息指向真正的原因**（[search_service.py](../src/services/search_service.py)）：LightRAG 的 `aquery` 會吞掉例外、只回傳 None，所以舊版不論什麼錯都說「LLM 過載或配額用盡」，連本機 Ollama 嵌入服務沒開也是這句，會讓人查錯方向。現在改呼叫 `aquery_llm` 取得原始錯誤，分成 Ollama 連不上、配額用盡（429）、過載（503）、模型名稱錯誤（404）四種提示。
+- **測試不依賴外部服務**（[tests/](../tests/)）：79 個測試全部用假物件取代 LightRAG、LLM 與語料，CI 不需要 API key 或 Ollama。重點放在最容易靜默出錯的邏輯：引用驗證的每一種拒絕情況、錯誤分類（例如 `1503 ms` 不可被當成 503）、共現過濾的誤判規則。新增測試時用「換回舊版程式，測試必須失敗」反向確認測試真的抓得到問題（實測：擷取工作清除與排隊狀態的舊版程式各有 1 個測試失敗）。
 - **配額噪音過濾**（[logger.py](../src/utils/logger.py)）：LightRAG 在配額耗盡時會大量重試並洗版，只過濾這類訊息，其他錯誤照常保留。
 - **設定打錯字會被指出來**（[settings.py](../src/config/settings.py)）：Pydantic 會靜默忽略多餘的鍵。曾經 `settings.yaml` 把 `lightrag:` 拼成 `rightrag:`，因為預設值剛好相同而沒被發現，改了路徑卻不會生效。現在載入時會逐層比對 model，對不存在的鍵發出警告。
 - **唯讀稽核工具**（[graph_audit.py](../src/tasks/graph_audit.py)）：不初始化 LightRAG、不呼叫 LLM，就能量測 schema 合規率、孤立節點、重複實體與語料覆蓋率，並輸出 JSON 供前後比較。
