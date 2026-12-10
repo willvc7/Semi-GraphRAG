@@ -77,13 +77,14 @@ flowchart LR
 
 ## 快速開始
 
-**需求**：Python 3.11+、[uv](https://docs.astral.sh/uv/)、Gemini API key（LLM）、本機 [Ollama](https://ollama.com/) 並已 `ollama pull bge-m3`（嵌入；未啟動時服務無法啟動）
+**需求**：Python 3.11+、[uv](https://docs.astral.sh/uv/)、Gemini API key（LLM）、本機 [Ollama](https://ollama.com/) 並已 `ollama pull bge-m3`（嵌入；服務本身不需要 Ollama 就能啟動，但未啟動時問答與擷取會失敗，錯誤訊息會指出 Ollama 無法連線）
 
 ```bash
 # 1. 安裝相依套件
 uv sync
 
-# 2. 設定環境變數：複製範本後填入 GEMINI_API_KEY
+# 2. 設定環境變數：複製範本後填入 GEMINI_API_KEY，並設定 ADMIN_API_TOKEN（上傳、擷取等管理操作需要）
+#    本機開發也可改為取消註解 APP_ENV=development，未設權杖時管理端點免驗證
 cp .env.example .env
 
 # 3. 載入產業本體（需在啟動服務前執行：本體中的公司名稱會成為擷取時的 seed 實體）
@@ -124,7 +125,8 @@ uv run pytest
 
 ```bash
 # 上傳範例 CSV，回傳 job_id；擷取在背景執行（會呼叫 LLM 抽取實體與關係）
-curl -F "file=@data/samples/sample_news.csv" http://localhost:8888/api/v1/ingest/upload
+curl -H "X-Admin-Token: <ADMIN_API_TOKEN>" \
+  -F "file=@data/samples/sample_news.csv" http://localhost:8888/api/v1/ingest/upload
 
 # 查詢擷取進度，status 變成 succeeded 即完成
 curl http://localhost:8888/api/v1/ingest/jobs/<job_id>
@@ -135,7 +137,7 @@ curl -X POST http://localhost:8888/api/v1/search \
   -d '{"query": "台積電的先進製程擴產依賴哪些設備供應商？"}'
 ```
 
-也可以在管理介面的「資料擷取」分頁直接上傳。`data/samples/sample_news.csv` 是為示範而撰寫的虛構新聞，連結指向 `example.com`，不代表真實報導。
+上傳需要管理權杖（見[API](#api)）；若 `.env` 設了 `APP_ENV=development` 且未設權杖，可省略 `X-Admin-Token` 標頭。也可以在管理介面的「資料擷取」分頁直接上傳，介面會在需要時詢問權杖。`data/samples/sample_news.csv` 是為示範而撰寫的虛構新聞，連結指向 `example.com`，不代表真實報導。
 
 ### 資料來源
 
@@ -154,17 +156,26 @@ curl -X POST http://localhost:8888/api/v1/search \
 
 ## API
 
-| 方法 | 路徑 | 說明 |
-|---|---|---|
-| `POST` | `/api/v1/search` | 圖譜 RAG 問答，回傳答案與已驗證來源 |
-| `GET` | `/api/v1/graph/export` | 匯出合併後的圖譜節點與關係 |
-| `POST` | `/api/v1/ingest/trigger` | 於背景觸發新聞擷取與索引 |
-| `POST` | `/api/v1/ingest/upload` | 上傳 CSV 並於背景擷取 |
-| `GET` | `/api/v1/ingest/jobs/{job_id}` | 查詢擷取工作狀態 |
-| `GET` | `/api/v1/entities` | 列出圖譜實體 |
-| `POST` | `/api/v1/entities/edit` | 編輯或重新命名實體 |
-| `POST` | `/api/v1/entities/merge` | 合併重複實體 |
-| `DELETE` | `/api/v1/entities/{entity_name}` | 刪除實體及其關係 |
+「權杖」欄標 ✅ 的端點會修改資料，需要管理權杖：設定 `ADMIN_API_TOKEN` 後，請求要帶 `X-Admin-Token` 標頭（管理介面會在收到 401 時詢問並暫存於分頁）。未設定權杖時，這些端點只在 `APP_ENV=development` 開放，其他環境一律回 403。其餘唯讀端點不需驗證。
+
+> **對外部署前**：服務本身只提供 HTTP，管理權杖以明文標頭傳送。開放到本機以外時，請放在 HTTPS 反向代理（如 Nginx、Caddy）之後，設定 `ADMIN_API_TOKEN` 與 `CORS_ORIGINS`，並保持 `APP_ENV` 未設定（預設即 production）。另外 `/api/v1/search` 目前沒有限流，每次查詢都會消耗 LLM 配額，公開部署時應在反向代理層加上限流。
+
+| 方法 | 路徑 | 權杖 | 說明 |
+|---|---|---|---|
+| `POST` | `/api/v1/search` | | 圖譜 RAG 問答，回傳答案與已驗證來源（請求欄位見下表） |
+| `GET` | `/api/v1/graph/export` | | 匯出合併後的圖譜節點與關係；`mode=full`（預設）或 `core`，`top_companies` 控制核心視圖的公司數 |
+| `GET` | `/api/v1/entities` | | 列出圖譜實體 |
+| `POST` | `/api/v1/entities/edit` | ✅ | 編輯或重新命名實體 |
+| `POST` | `/api/v1/entities/merge` | ✅ | 合併重複實體 |
+| `DELETE` | `/api/v1/entities/{entity_name}` | ✅ | 刪除實體及其關係 |
+| `POST` | `/api/v1/ingest/trigger` | ✅ | 於背景觸發新聞擷取與索引，回傳 `job_id` |
+| `POST` | `/api/v1/ingest/upload` | ✅ | 上傳 CSV（UTF-8、5 MB 以內）並於背景擷取 |
+| `GET` | `/api/v1/ingest/jobs` | | 列出最近的擷取工作（`limit` 1–100，預設 20） |
+| `GET` | `/api/v1/ingest/jobs/{job_id}` | | 查詢單一擷取工作狀態（`queued` / `running` / `succeeded` / `failed`） |
+| `GET` | `/api/v1/ingest/sources` | | 目前生效的 RSS / CSV 來源 |
+| `GET` | `/api/v1/admin/config` | | 目前生效的來源、seed 實體與本體統計 |
+| `PUT` | `/api/v1/admin/config` | ✅ | 更新來源與自訂 seed（寫入 `data/admin_overrides.json`，不改 `settings.yaml`） |
+| `POST` | `/api/v1/admin/ontology/reload` | ✅ | 重新載入 `data/ontology/static_ontology.json` 至 DuckDB（冪等） |
 
 `/api/v1/search` 請求欄位（除 `query` 外皆選填，未指定時用 `settings.yaml`）：
 
@@ -172,9 +183,10 @@ curl -X POST http://localhost:8888/api/v1/search \
 |---|---|---|
 | `query` | 字串，1–500 字 | 問題 |
 | `mode` | `local` / `global` / `hybrid` / `naive` / `mix` | 檢索模式 |
+| `top_k` | 1–200 | 檢索的實體／關係數量 |
 | `response_length` | `short` / `bullets` / `detailed` | 回答長度：單段簡答、條列重點、多段落。以提示詞控制篇幅，不截斷回答 |
 | `temperature` | 0–1 | 生成溫度。快取不區分溫度，同一題重問會直接回傳快取的回答 |
-| `only_need_context` | `true` / `false` | 只回傳檢索到的上下文，不呼叫 LLM |
+| `only_need_context` | `true` / `false` | 只回傳檢索到的上下文，不生成回答、不做引用驗證（`naive` 以外的模式仍會呼叫 LLM 擷取關鍵字） |
 
 回應範例（`/api/v1/search`）：
 
@@ -198,8 +210,10 @@ src/
 ├── query/        DuckDB 與文件儲存庫
 ├── services/     問答（含引用驗證）、圖譜匯出、背景任務
 ├── tasks/        擷取與維護腳本
-└── utils/        日誌與請求追蹤
+└── utils/        日誌、請求追蹤與錯誤分類
+tests/            單元測試（不需 LLM／Ollama／語料）
 data/ontology/    產業本體資料
+data/samples/     範例 CSV（虛構新聞）
 docs/             技術文件
 ```
 
@@ -207,9 +221,11 @@ docs/             技術文件
 
 - 自動化測試只涵蓋不需要 LLM 的邏輯；LLM 抽取與回答品質仍靠 `graph_audit` 與人工檢查
 - 動態圖譜品質取決於 LLM 抽取結果：實體重複與類型錯誤由抽取後的正規化處理（`src.tasks.normalize_graph`），品質以 `src.tasks.graph_audit` 量測；關係判斷錯誤仍需透過管理介面人工修正
-- 約 24% 的實體沒有任何關係（孤立節點），主因是 schema 未涵蓋「採用／屬於」類關係；媒體、股市指數等非實體由 `data/ontology/non_entities.json` 自動移除，其餘在全圖預設隱藏。成因分析、取捨與優化方向見 [docs/graph-audit/isolated-nodes.md](docs/graph-audit/isolated-nodes.md)
+- 約 24% 的實體沒有任何關係（孤立節點；2026-12-10 量測為 1844 個中 439 個），主因是 schema 未涵蓋「採用／屬於」類關係；媒體、股市指數等非實體由 `data/ontology/non_entities.json` 自動移除，其餘在全圖預設隱藏。成因分析、取捨與優化方向見 [docs/graph-audit/isolated-nodes.md](docs/graph-audit/isolated-nodes.md)
 - 規劃加入事件影響傳播分析（例如：某供應商斷供時，下游受影響的企業）
 
 ## 技術文件
 
+- [設計亮點與取捨](docs/design-highlights.md)：每項設計決策解決什麼問題、怎麼做、為什麼，附實測數據
+- [孤立節點：成因、取捨與優化方向](docs/graph-audit/isolated-nodes.md)
 - [JSONL 資料損毀排查紀錄](docs/jsonl-joined-lines-troubleshooting.md)
