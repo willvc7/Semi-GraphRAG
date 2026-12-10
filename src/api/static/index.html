@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Semi-GraphRAG｜半導體供應鏈因果圖譜</title>
     
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tailwind CSS（Play CDN v3.4.17，放在 vendor/ 由同源提供：該 CDN 不回 CORS 標頭，無法加 SRI） -->
+    <script src="vendor/tailwindcss-play-3.4.17.js"></script>
     <script>
         tailwind.config = { 
             theme: { 
@@ -25,15 +25,19 @@
     <!-- 外部樣式表 -->
     <link rel="stylesheet" href="css/style.css">
     
+    <!-- 第三方套件一律固定版本並加 SRI（integrity）：未固定版本時 CDN 會悄悄換版
+         （marked 不帶版本的網址實際回傳 v15.0.12，因為 v16 起已無 marked.min.js）。
+         three 必須另外載入：graph-controller 直接使用全域 THREE，3d-force-graph 內建的那份不對外公開，
+         因此 console 的「Multiple instances of Three.js」警告是預期的。升級版本時要重算 integrity。 -->
     <!-- 3D 渲染與 Force Graph 資源 -->
-    <script src="https://unpkg.com/three@0.136.0/build/three.min.js"></script>
-    <script src="https://unpkg.com/three-spritetext@1.6.5/dist/three-spritetext.min.js"></script>
-    <script src="https://unpkg.com/3d-force-graph@1.73.3/dist/3d-force-graph.min.js"></script>
+    <script src="https://unpkg.com/three@0.136.0/build/three.min.js" integrity="sha384-yvR45tmPowQ1FLQQUBSEJBbAviprmwd4G79SKwLkHjuBWWxbdxplUpRpwDM6rMIz" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/three-spritetext@1.6.5/dist/three-spritetext.min.js" integrity="sha384-OglBsqt7v2IbpjSzrbjT2wlZOn/eMrugQmihDRr1kpg8YrT2+lC+Om6eu6TTRO7n" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/3d-force-graph@1.73.3/dist/3d-force-graph.min.js" integrity="sha384-SIcVySj+Cd1g+cwoLNCdr/osXU15HLXCxfaSzFNkZICYeKS7I2YxhyggCijT8JHA" crossorigin="anonymous"></script>
     
     <!-- 第三方工具庫 -->
-    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios@1.22.0/dist/axios.min.js" integrity="sha384-fwqZ41RyKyKqHok2nJs3RlvbhfnG5NBrBq4PIf4CYkgMCyu/EVjQbXg2tvBcrEt2" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js" integrity="sha384-vdScihEZCfbPnBQf+lc7LgXUdJVYyhC3yWHUW5C5P5GpHRqVnaM6HJELJxT6IqwM" crossorigin="anonymous"></script>
 </head>
 <body class="bg-tech-dark text-slate-100 overflow-hidden home-mode">
 
