@@ -28,7 +28,7 @@ ontology:
 llm:
   # provider: "ollama"
   provider: "gemini"
-  # host: "http://host.docker.internal:11434"
+  # Docker 內由 docker-compose.yml 的 LLM_HOST 環境變數覆寫為 host.docker.internal，不需改這裡
   host: "http://localhost:11434"
   # model: "qwen2.5:7b-instruct"
   # 用 -latest 別名，避免固定版本被下架（404）或長時間過載（503）；需要可重現結果時可改回固定版本
@@ -45,7 +45,7 @@ llm:
     provider: "ollama"
     model: "bge-m3:latest"
     dim: 1024
-    # host 未設時沿用 llm.host；Docker 內改為 http://host.docker.internal:11434
+    # host 未設時沿用 llm.host；Docker 內由 EMBEDDING_HOST 環境變數覆寫，不需改這裡
     # 舊設定（Gemini 雲端嵌入）：provider "gemini"、model "gemini-embedding-001"、dim 3072
     max_token_size: 8192
 

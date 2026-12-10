@@ -32,7 +32,7 @@
 uv run python -m src.ingestion.jsonl_repair --check
 ```
 
-預期輸出（健康）：
+預期輸出（健康；`valid_docs` 依語料而定，此為 2026-08-14 修復後的數字，2026-12-10 為 257）：
 
 ```json
 {
@@ -63,6 +63,7 @@ uv run python -m src.ingestion.jsonl_repair --repair
 | 加鎖 append | `src/ingestion/pipeline.py` `_jsonl_write_lock` | 序列化對 JSONL / seen_urls 的寫入 |
 | 末行補換行 | `pipeline.py` `_ensure_trailing_newline` | append 前若檔末不是 `\n` 先補上，杜絕黏行 |
 | 寫後自動修復 | `pipeline.py` `_save_to_jsonl` | commit 後呼叫 `repair_jsonl_file`，發現黏行/CRLF 立即修復 |
+| 同批次去重 | `pipeline.py` `process` / `commit` | 同一批次中重複的 URL（多個 RSS 來源轉載同一篇）只送出、寫入一次（2026-12 起） |
 | 讀取端耐受 | `src/query/doc_repository.py` | 壞行自動拆解/跳過，不再 all-or-nothing；mtime 變更即重載 |
 | CLI 工具 | `src/ingestion/jsonl_repair.py` | `--check` / `--repair` 人工診斷與修復 |
 
