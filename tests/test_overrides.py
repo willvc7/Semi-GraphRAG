@@ -63,7 +63,7 @@ def test_seed_entities_are_recomputed_not_appended(overrides_path):
     ov.apply_overrides_to_settings(settings)
     assert settings.ontology["seed_entities"] == sorted(["台積電", "三星電子", "艾司摩爾"])
 
-    # 移除自訂 seed 後重新套用，要立即消失（舊版只增不減）
+    # 移除自訂 seed 後重新套用，要立即消失
     write(overrides_path, {"seed_entities_extra": []})
     ov.apply_overrides_to_settings(settings)
     assert settings.ontology["seed_entities"] == sorted(["台積電", "三星電子"])

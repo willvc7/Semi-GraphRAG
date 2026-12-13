@@ -29,6 +29,9 @@ let secondaryClusterNodeIds = new Set();
 let searchCenterCache = { x: 0, y: 0, z: 0, count: 0 };
 let rotationResumeTimer = null;
 let currentMode = 'core';
+const COMPACT_GRAPH_MAX_NODES = 250;
+const DEFAULT_ORBIT_RADIUS = 300;
+let orbitRadius = null; // 自動旋轉半徑；null = 下一幀依目前佈局重算
 
 // schema 類型（src/indexer/schema.py）固定配色，顏色不隨資料載入順序改變；其他類型才動態配色
 const typeColors = {
@@ -44,15 +47,75 @@ let colorIndex = 0;
 
 /**
  * 依節點總數動態縮放節點半徑與文字，避免大圖節點過小、文字互相遮蔽。
- * 核心視圖（~53 節點）放大到 1.9，節點半徑約 11.4，閱讀性最佳；
- * 中圖（65-250）1.3；全圖（951 節點）約 0.35 維持小而清晰的密集視圖。
+ * 250 節點以內（核心視圖）固定倍率，間距由 applyForceLayout 拉開；全圖約 0.35 維持小而清晰的密集視圖。
  */
 function getNodeScale() {
     if (!myGraph) return 1;
     const n = myGraph.graphData().nodes.length;
-    if (n > 250) return Math.max(0.35, 8 / Math.sqrt(Math.max(n, 1)));
-    if (n > 64) return 1.3;
-    return 1.9;
+    if (n > COMPACT_GRAPH_MAX_NODES) return Math.max(0.35, 8 / Math.sqrt(Math.max(n, 1)));
+    if (n > 64) return 1.1;
+    return 1.4;
+}
+
+/** 把節點輕輕拉向原點的 d3 自訂力（相機環繞與取景都以原點為中心）。 */
+function gravityForce(strength) {
+    let nodes = [];
+    const force = alpha => {
+        const k = strength * alpha;
+        nodes.forEach(node => {
+            node.vx -= (node.x || 0) * k;
+            node.vy -= (node.y || 0) * k;
+            node.vz -= (node.z || 0) * k;
+        });
+    };
+    force.initialize = list => { nodes = list; };
+    return force;
+}
+
+/**
+ * 相機要退多遠，才能把這些節點（以 center 為中心）放進畫面。
+ * 取第 90 百分位的半徑，避免少數離群節點把其他節點縮成一小團。
+ */
+function fitDistance(nodes, center, margin = 1.45) {
+    const radii = nodes
+        .filter(node => Number.isFinite(node.x))
+        .map(node => Math.hypot(node.x - center.x, node.y - center.y, node.z - center.z))
+        .sort((a, b) => a - b);
+    if (radii.length === 0) return 0;
+    const radius = radii[Math.floor((radii.length - 1) * 0.9)];
+    const halfFov = (myGraph.camera().fov / 2) * (Math.PI / 180);
+    return (radius * margin) / Math.tan(halfFov);
+}
+
+/**
+ * 挑一個「節點在畫面上最不重疊」的觀看方向：試 36 個水平角度 × 5 個上下傾角，
+ * 依透視投影比較節點兩兩距離不足的程度。回傳從 center 指向相機的單位向量。
+ */
+function leastOverlapDirection(nodes, center, distance) {
+    const MIN_GAP = 40; // 約等於節點直徑加上標籤高度
+    let best = { direction: { x: 0, y: 0, z: 1 }, penalty: Infinity };
+    for (const tilt of [0, 15, -15, 30, -30]) {
+        const pitch = (tilt * Math.PI) / 180;
+        for (let step = 0; step < 36; step++) {
+            const yaw = (step * Math.PI) / 18;
+            const [sy, cy, sp, cp] = [Math.sin(yaw), Math.cos(yaw), Math.sin(pitch), Math.cos(pitch)];
+            const points = nodes.map(node => {
+                const [x, y, z] = [node.x - center.x, node.y - center.y, node.z - center.z];
+                const depth = x * cp * sy + y * sp + z * cp * cy; // 越大越靠近相機
+                const zoom = distance / Math.max(distance - depth, distance * 0.2);
+                return [(x * cy - z * sy) * zoom, (-x * sp * sy + y * cp - z * sp * cy) * zoom];
+            });
+            let penalty = 0;
+            for (let i = 0; i < points.length; i++) {
+                for (let j = i + 1; j < points.length; j++) {
+                    const gap = Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]);
+                    if (gap < MIN_GAP) penalty += (MIN_GAP - gap) ** 2;
+                }
+            }
+            if (penalty < best.penalty) best = { direction: { x: cp * sy, y: sp, z: cp * cy }, penalty };
+        }
+    }
+    return best.direction;
 }
 
 function isLargeGraph() {
@@ -101,6 +164,19 @@ function toRenderData(graphData) {
     hiddenIsolatedNodes = [];
     graphData.nodes.forEach(node => (connected.has(node.id) ? visible : hiddenIsolatedNodes).push(node));
     return { ...graphData, nodes: visible };
+}
+
+/**
+ * 等節點的 3D 物件與座標就緒。graphData() 之後 3d-force-graph 是非同步建立的，
+ * 立刻高亮會什麼都沒套用、相機也算不出聚焦位置。
+ */
+async function waitForNodeObjects() {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+        const { nodes } = myGraph.graphData();
+        if (nodes.every(node => node.__solidObj && Number.isFinite(node.x))) return;
+        await new Promise(resolve => setTimeout(resolve, 30));
+    }
 }
 
 /**
@@ -175,12 +251,14 @@ function applyForceLayout(g) {
 
     // d3AlphaMin 讓引擎在 alpha 低於門檻時自動停止（真正定穩），而非固定 tick 數中途凍結；
     // 小圖（核心視圖）用較快衰減快速定穩，大圖維持慢衰減讓力導向有足夠 ticks 展開。
-    if (nodeCount <= 100) {
+    const compact = nodeCount <= COMPACT_GRAPH_MAX_NODES;
+    if (compact) {
+        // 先在背景算完大部分佈局再顯示：聚焦相機要用節點位置，佈局還在展開時算出來的距離會偏近
         g.d3AlphaDecay(0.02)
             .d3VelocityDecay(0.3)
             .d3AlphaMin(0.01)
-            .warmupTicks(40)
-            .cooldownTicks(400);
+            .warmupTicks(200)
+            .cooldownTicks(300);
     } else {
         g.d3AlphaDecay(0.006)
             .d3VelocityDecay(0.3)
@@ -189,10 +267,16 @@ function applyForceLayout(g) {
             .cooldownTicks(600);
     }
 
-    g.d3Force('charge').strength(-(80 + nodeCount * 0.15));          // 斥力隨規模加大
-    g.d3Force('link').distance(35 + Math.min(80, nodeCount * 0.04)); // 連線拉長（封頂避免過疏）
+    // 小圖節點大（半徑約 8–9），連線要明顯長於節點直徑、斥力要夠，標籤才不會疊在一起
+    g.d3Force('charge').strength(compact ? -320 : -(80 + nodeCount * 0.15));
+    // 限制小圖的斥力作用距離，再加上往中心的弱引力：沒有連線的節點才不會被推到很遠，
+    // 否則相機要跟著退遠，中間的主圖會縮成一小團
+    g.d3Force('charge').distanceMax(compact ? 320 : Infinity);
+    g.d3Force('gravity', compact ? gravityForce(0.06) : null);
+    g.d3Force('link').distance(compact ? 90 : 35 + Math.min(80, nodeCount * 0.04));
+    orbitRadius = null;
 
-    // 佈局定穩後不調整相機：維持使用者所見的初始視角，不做自動取景
+    // 佈局定穩後不調整相機：維持使用者所見的初始視角
     g.onEngineStop(() => { /* 刻意留空：禁止 zoomToFit，避免視角自動縮放 */ });
 
     return g;
@@ -247,6 +331,8 @@ export const GraphController = {
             }
             if (!store.graphData || !store.graphData.nodes) return false;
             this._render();
+            await waitForNodeObjects();
+            this.updateVisuals();
             this._onConnected?.();
             return true;
         } catch (err) {
@@ -366,7 +452,8 @@ export const GraphController = {
             const scheduleRotationResume = () => {
                 if (rotationResumeTimer) { clearTimeout(rotationResumeTimer); }
                 rotationResumeTimer = setTimeout(() => {
-                    isAutoRotating = true;
+                    // 有高亮時不恢復旋轉，否則會把鏡頭從使用者正在看的節點拉回原點
+                    isAutoRotating = highlightNodeIds.size === 0;
                     rotationResumeTimer = null;
                 }, 3000);
             };
@@ -402,6 +489,7 @@ export const GraphController = {
             isAutoRotating = true;
             myGraph.graphData(toRenderData(graphData));
             applyForceLayout(myGraph);
+            await waitForNodeObjects();
             this.updateVisuals();
         }
         return graphData;
@@ -446,8 +534,8 @@ export const GraphController = {
                 node.__solidObj.scale.set(1, 1, 1);
                 node.__dashObj.scale.set(1, 1, 1);
                 node.__solidObj.material.color.set(getTypeColor(node.entity_type));
-                node.__textObj.textHeight = (large ? 1.1 : 2.5) * s;
-                node.__textObj.position.y = (large ? 7 : 9) * s;
+                node.__textObj.textHeight = (large ? 1.1 : 4.8) * s;
+                node.__textObj.position.y = (large ? 7 : 10) * s;
                 node.__textObj.color = '#ffffff';
                 node.__textObj.backgroundColor = 'rgba(0, 0, 0, 0.6)';
                 node.__textObj.material.opacity = large ? 0.35 : 1;
@@ -466,7 +554,7 @@ export const GraphController = {
                 // 3. 主搜尋命中節點：維持類別原色、縮放放大、字體加顯
                 node.__solidObj.scale.set(1.5, 1.5, 1.5);
                 node.__solidObj.material.color.set(getTypeColor(node.entity_type));
-                node.__textObj.textHeight = 3.2 * s;
+                node.__textObj.textHeight = 4 * s;
                 node.__textObj.position.y = 11 * s;
                 node.__textObj.color = '#ffffff';
                 node.__textObj.backgroundColor = 'rgba(0, 0, 0, 0.85)';
@@ -475,8 +563,8 @@ export const GraphController = {
             } else if (isNeighbor) {
                 // 4. 主群集鄰近節點：維持正常大小、字體適中
                 node.__solidObj.scale.set(1.0, 1.0, 1.0);
-                node.__textObj.textHeight = 2.2 * s;
-                node.__textObj.position.y = 8 * s;
+                node.__textObj.textHeight = 3 * s;
+                node.__textObj.position.y = 9 * s;
                 node.__textObj.color = '#e2e8f0';
                 node.__textObj.backgroundColor = 'rgba(15, 23, 42, 0.6)';
                 node.__textObj.material.opacity = 0.85;
@@ -516,7 +604,7 @@ export const GraphController = {
     },
 
     /**
-     * 相機自動旋轉邏輯（固定半徑 300、以原點為焦點繞行；不做自動取景，維持初始視角）
+     * 相機自動旋轉邏輯（以原點為焦點繞行；小圖依佈局大小決定半徑，至少 300，大圖固定 300）
      */
     startAutoRotation() {
         let angle = 0;
@@ -528,12 +616,21 @@ export const GraphController = {
                 if (lastTs === null) {
                     lastTs = ts;
                 } else {
-                    angle += ((ts - lastTs) / 1000) * ((Math.PI * 2) / 25000);
+                    angle += ((ts - lastTs) / 1000) * ((Math.PI * 2) / 25);
                     lastTs = ts;
                 }
+                if (orbitRadius === null) {
+                    const { nodes } = myGraph.graphData();
+                    if (nodes.some(node => Number.isFinite(node.x))) {
+                        const fit = nodes.length <= COMPACT_GRAPH_MAX_NODES
+                            ? fitDistance(nodes, { x: 0, y: 0, z: 0 }, 1.1) : 0;
+                        orbitRadius = Math.max(DEFAULT_ORBIT_RADIUS, fit);
+                    }
+                }
+                const radius = orbitRadius ?? DEFAULT_ORBIT_RADIUS;
                 // duration=0：立即定位，避免預設 1000ms tween 每幀被覆蓋而卡頓
                 myGraph.cameraPosition(
-                    { x: 300 * Math.sin(angle), y: 0, z: 300 * Math.cos(angle) },
+                    { x: radius * Math.sin(angle), y: 0, z: radius * Math.cos(angle) },
                     { x: 0, y: 0, z: 0 },
                     0
                 );
@@ -807,6 +904,7 @@ export const GraphController = {
             count = this.computeAndApply(keyword, '');
         }
         if (revealIsolatedMatches(keyword, '') > 0) {
+            await waitForNodeObjects();
             count = this.computeAndApply(keyword, '');
         }
         return count;
@@ -823,10 +921,16 @@ export const GraphController = {
         const cy = y / count;
         const cz = z / count;
 
-        const distance = Math.max(120, count * 25);
+        // 依主群集實際佔位決定距離；用「命中數」估算會在命中多時退得太遠
+        const cluster = myGraph.graphData().nodes.filter(node => primaryClusterNodeIds.has(node.id));
+        const distance = Math.max(160, fitDistance(cluster, { x: cx, y: cy, z: cz }));
+
+        const dir = cluster.length <= COMPACT_GRAPH_MAX_NODES
+            ? leastOverlapDirection(cluster, { x: cx, y: cy, z: cz }, distance)
+            : { x: 0, y: 0, z: 1 };
 
         myGraph.cameraPosition(
-            { x: cx, y: cy, z: cz + distance },
+            { x: cx + distance * dir.x, y: cy + distance * dir.y, z: cz + distance * dir.z },
             { x: cx, y: cy, z: cz },
             2000
         );
@@ -846,6 +950,7 @@ export const GraphController = {
             count = this.computeAndApply(searchQuery, cleanAnswer);
         }
         if (revealIsolatedMatches(searchQuery, cleanAnswer) > 0) {
+            await waitForNodeObjects();
             count = this.computeAndApply(searchQuery, cleanAnswer);
         }
         if (count > 0) {

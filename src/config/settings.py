@@ -43,6 +43,13 @@ class LLMConfig(BaseModel):
     embedding: EmbeddingConfig
     rag: RagConfig
 
+class EtlConfig(BaseModel):
+    """新聞共現過濾的名單與門檻（src/ingestion/pipeline.py）。名單沒有程式內預設值：漏掉區段要直接報錯。"""
+    ambiguous_seed_names: list[str]
+    domain_keywords: list[str]
+    weak_seed_max_len: int = 2
+
+
 class PromptConfig(BaseModel):
     user_prompt: str
     entity_resolution: str = ""
@@ -92,6 +99,7 @@ class Settings(BaseSettings):
     ontology: dict = Field(default_factory=lambda: {"seed_entities": []})
     prompts: PromptConfig
     llm: LLMConfig
+    etl: EtlConfig
 
     model_config = SettingsConfigDict(
         env_file=".env", 
@@ -107,10 +115,6 @@ class Settings(BaseSettings):
         _warn_unknown_keys(yaml_data, cls)
         return cls(**yaml_data)
 
-    # 舊版在這裡把 LLM_TIMEOUT、COSINE_THRESHOLD 等值寫進 os.environ，但 LightRAG 的 dataclass
-    # 欄位與 QueryParam 預設值都在 import lightrag 時就讀定，而 lightrag 一律比 settings 先 import，
-    # 寫入永遠來不及生效（實測 timeout 停在 180 秒、門檻停在 0.2）。這些值現在由
-    # factory.create_lightrag_instance 與 GraphIndexer.query 明確傳入，不再經過環境變數。
 
 settings = Settings.load()
 

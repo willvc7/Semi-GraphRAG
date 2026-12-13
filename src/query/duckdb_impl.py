@@ -14,9 +14,6 @@ class DuckDBRepository(DataRepository):
         self.conn = duckdb.connect(self.db_path)
         self._init_schema()
 
-    # DuckDB 的檔案鎖在連線存活期間跨行程獨佔：API 持有連線時，另一個行程（ontology_loader、
-    # graph_audit 指令）打不開同一個檔案。舊版靠函式結束後的 GC 釋放連線，graph export 還會在
-    # 解析 GraphML 的數秒間一直佔著。改成用 with 明確關閉，只在真正讀寫時持有。
     def close(self) -> None:
         self.conn.close()
 
@@ -66,8 +63,7 @@ class DuckDBRepository(DataRepository):
         return result.to_dict('records')
 
     def search_entities(self, keyword: str) -> List[Dict[str, Any]]:
-        # 參數化查詢：keyword 不拼進 SQL 字串（防 SQL injection）；
-        # 並跳脫 LIKE 萬用字元，讓使用者輸入的 % 與 _ 以字面比對
+
         escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
         result = self.conn.execute(

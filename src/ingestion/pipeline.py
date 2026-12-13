@@ -2,33 +2,25 @@ import os
 import re
 import threading
 from typing import List
+from src.config.settings import settings
 from src.ingestion.models import SemiconductorDocument
 from src.ingestion.jsonl_repair import parse_line_fragments, repair_jsonl_file
 from src.utils.logger import logger
 
-# 短中文公司名（≤2 字，如「全新」「上品」「光環」）同時是常用詞，單靠子字串比對會誤判；
-# 這類「弱」實體只在文章同時出現強實體或半導體領域詞時才算數。
-WEAK_SEED_MAX_LEN = 2
-DOMAIN_KEYWORDS = (
-    "半導體", "晶圓", "晶片", "芯片", "封裝", "製程", "代工", "記憶體", "伺服器",
-    "ic設計", "dram", "nand", "hbm", "cowos", "euv", "矽", "光罩", "載板", "封測",
-)
 _ASCII_RE = re.compile(r"^[0-9a-z .&+\-]+$")
-
-# 本體中與常用詞/地名/通用術語同形的公司簡稱，即使文章是半導體新聞也幾乎必然誤判，一律不計入共現。
-# 新增本體公司時若遇到同樣情況，加到這裡。
-AMBIGUOUS_SEED_NAMES = frozenset({
-    "全新", "上品", "光環", "典範", "基板", "宏觀", "大中", "大同", "至上", "景美",
-    "順德", "華東", "長興", "永光", "好德", "光罩", "品安",
-})
 
 # 序列化對 processed_docs.jsonl / seen_urls.txt 的寫入，防止併發 append 造成黏行
 _jsonl_write_lock = threading.Lock()
 
 class ETLPipeline:
     def __init__(self, seed_entities: List[str], output_dir: str = "data/processed"):
+        # 名單與門檻在 settings.yaml 的 etl 區段
+        rules = settings.etl
+        ambiguous = {name.strip().lower() for name in rules.ambiguous_seed_names}
+        self.domain_keywords = tuple(k.lower() for k in rules.domain_keywords)
+        self.weak_seed_max_len = rules.weak_seed_max_len
         self.seed_entities = sorted(
-            {e.strip().lower() for e in seed_entities if e and e.strip()} - AMBIGUOUS_SEED_NAMES
+            {e.strip().lower() for e in seed_entities if e and e.strip()} - ambiguous
         )
         # 英數名稱（ASML、Intel）以字界比對，避免 "arm" 命中 "farm"
         self._ascii_patterns = {
@@ -60,7 +52,7 @@ class ETLPipeline:
                 for line in f:
                     if not line.strip():
                         continue
-                    docs, _repaired = parse_line_fragments(line)
+                    docs, _ = parse_line_fragments(line)
                     if not docs:
                         continue
                     for d in docs:
@@ -75,7 +67,6 @@ class ETLPipeline:
         with _jsonl_write_lock:
             with open(self.history_file, 'a', encoding='utf-8') as f:
                 for url in new_urls:
-                    # 逐筆檢查（而非事先過濾一次）：同批次內的重複 URL 也只寫一行
                     if url in self.seen_urls:
                         continue
                     f.write(f"{url}\n")
@@ -95,9 +86,9 @@ class ETLPipeline:
         # 「台積」被「台積電」完整包含時只算一個實體，避免同一家公司被算兩次
         return [h for h in hits if not any(h != o and h in o for o in hits)]
 
-    @staticmethod
-    def _is_weak(entity: str) -> bool:
-        return len(entity) <= WEAK_SEED_MAX_LEN and not _ASCII_RE.match(entity)
+    def _is_weak(self, entity: str) -> bool:
+        # 短中文公司名（如「全新」「光環」）常同時是一般詞彙，單靠子字串比對會誤判
+        return len(entity) <= self.weak_seed_max_len and not _ASCII_RE.match(entity)
 
     def _co_occurrence_filter(self, content: str) -> List[str]:
         """回傳命中的種子實體；只有可信的命中才計入，呼叫端以 >=2 判定是否收錄。
@@ -107,7 +98,7 @@ class ETLPipeline:
         content_lower = content.lower()
         hits = self._match_seeds(content_lower)
         strong = [h for h in hits if not self._is_weak(h)]
-        if strong or any(k in content_lower for k in DOMAIN_KEYWORDS):
+        if strong or any(k in content_lower for k in self.domain_keywords):
             return hits
         return strong
 
@@ -118,8 +109,6 @@ class ETLPipeline:
         LightRAG 提交成功後才執行，確保 checkpoint 不會早於實際索引。
         """
         valid_docs = []
-        # 同一批次內也要以 URL 去重：多個 RSS 來源（或 RSS 與 CSV）常抓到同一篇，
-        # 舊版只比對 seen_urls（要 commit 後才更新），同一篇會被送進 LightRAG 並寫進 JSONL 多次
         batch_urls = set()
 
         for doc in documents:
@@ -171,12 +160,11 @@ class ETLPipeline:
             self._ensure_trailing_newline(self.jsonl_file)
             with open(self.jsonl_file, 'a', encoding='utf-8', newline='\n') as f:
                 for doc in documents:
-                    # 逐筆檢查：舊版在迴圈前過濾一次，同批次的重複 URL 會全部寫入
                     if doc.source_url in self.jsonl_urls:
                         continue
                     f.write(doc.model_dump_json() + '\n')
                     self.jsonl_urls.add(doc.source_url)
-        # 寫後驗證：若檔案出現黏行/畸形行/CRLF 混用，立即修復
+
         try:
             summary = repair_jsonl_file(self.jsonl_file)
             if summary.get("changed"):

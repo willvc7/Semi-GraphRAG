@@ -16,8 +16,6 @@ from src.indexer.engine import GraphIndexer
 
 ALLOWED_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:8888").split(",")
 
-# logger.add("logs/output.json", serialize=True)
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # ==================== Startup 階段 ====================
@@ -31,14 +29,13 @@ async def lifespan(app: FastAPI):
         logger.critical("Shutting down due to critical initialization failure.")
         sys.exit(1) 
     
-    yield   # ← 應用程式正常運行
+    yield
     
     # ==================== Shutdown 階段 ====================
     logger.info("Application shutting down. Cleaning up resources...")
     from src.services.job_service import job_service, TERMINAL_STATUSES
     unfinished = [r.job_id for r in job_service._jobs.values() if r.status not in TERMINAL_STATUSES]
     if unfinished:
-        # 不等它們跑完：下次啟動會標成 interrupted by restart，下次觸發擷取時 resume pass 會接手
         logger.warning(f"關閉時仍有 {len(unfinished)} 個擷取工作未完成，將中斷：{unfinished}")
     try:
         await GraphIndexer().close()
@@ -65,9 +62,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # 3. CORS 安全防護
 app.add_middleware(
     CORSMiddleware,
-    # 只有明確的 development 才全開；staging 等其他值一律走白名單
     allow_origins=["*"] if ENVIRONMENT == "development" else ALLOWED_ORIGINS,
-    # 本服務不使用 cookie；且萬用來源搭配 credentials 是危險組合
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
@@ -85,7 +80,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 # --- 路由掛載 ---
 app.include_router(router, prefix="/api/v1")
-app.include_router(health_router)  # /health 不掛版本前綴
+app.include_router(health_router)
 
 # --- 靜態視覺化網頁掛載 ---
 static_dir = os.path.join(os.path.dirname(__file__), "static")

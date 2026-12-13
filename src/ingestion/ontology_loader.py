@@ -33,7 +33,6 @@ class OntologyLoader:
         return f"EDGE_{digest[:16]}"
 
     def load_and_transform(self):
-        # 載入完就關閉連線：/admin/ontology/reload 在 API 行程內呼叫，不關的話要等 GC 才釋放檔案鎖
         try:
             self._load_and_transform()
         finally:
@@ -129,7 +128,6 @@ class OntologyLoader:
                 self.repo.conn.execute(entity_sql, entity)
                 
             # 插入關係表 (Relationships)
-            # 舊版以隨機 UUID 當 edge_id，同一條邊可能已用別的 ID 存在，故再以三元組判斷是否已存在
             relation_sql = """
                 INSERT OR IGNORE INTO Relationships (edge_id, source_id, target_id, relation_type, timestamp, is_current)
                 SELECT ?, ?, ?, ?, ?, ?

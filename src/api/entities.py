@@ -9,11 +9,6 @@ from src.utils.logger import logger
 
 router = APIRouter(prefix="/entities", tags=["Entities"])
 
-# 例外內容（檔案路徑、儲存層細節）只寫進日誌，回應只給通用訊息，與全域錯誤處理一致
-
-# --- Pydantic 請求模型 ---
-# 舊版 updated_data 是 Dict[str, Any] 原樣交給 LightRAG：可以寫入 schema 外的類型（Person…）、
-# 任意欄位或超長描述，管理介面反而成了繞過 schema（src/indexer/schema.py）的入口。
 ENTITY_NAME_MAX = 100
 DESCRIPTION_MAX = 4000
 
@@ -30,7 +25,7 @@ class EntityFields(BaseModel):
 class EntityEditRequest(BaseModel):
     entity_name: str = Field(min_length=1, max_length=ENTITY_NAME_MAX)
     updated_data: EntityFields
-    allow_rename: bool = True        # 預設開啟允許重新命名
+    allow_rename: bool = True
     allow_merge: bool = False
 
 class EntityMergeRequest(BaseModel):
@@ -85,7 +80,6 @@ async def list_all_entities():
     try:
         rag = await _get_rag()
 
-        # 一次取回所有節點與屬性；舊版先取標籤再逐一 get_node，是 1 + N 次 I/O
         all_nodes = await rag.chunk_entity_relation_graph.get_all_nodes()
         entities_list = [
             {

@@ -39,7 +39,6 @@ class AdminOverrides:
                 data = {}
         merged = dict(DEFAULT_OVERRIDES)
         merged.update(data or {})
-        # None = 沿用 settings.yaml；[] = 使用者明確清空。兩者語意不同，不可用 `or None` 混為一談
         for key in ("rss_feeds", "csv_files"):
             value = merged.get(key)
             merged[key] = None if value is None else list(value)
@@ -51,7 +50,6 @@ class AdminOverrides:
         with open(self.path, "w", encoding="utf-8") as f:
             json.dump(self.data, f, ensure_ascii=False, indent=2)
 
-    # --- 存取子 ---
     @property
     def rss_feeds(self) -> Optional[List[str]]:
         return self.data.get("rss_feeds")

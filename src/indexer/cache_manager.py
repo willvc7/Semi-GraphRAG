@@ -4,8 +4,7 @@ from lightrag import LightRAG
 from src.utils.logger import logger
 
 # 只有這兩類快取的 original_prompt 是使用者查詢本身（見 lightrag/operate.py 的 save_to_cache 呼叫）。
-# extract / summary 快取的 original_prompt 是含新聞原文的完整抽取 prompt，絕不可因查詢失敗而失效，
-# 否則重建/續傳時會白白重打 LLM。
+# extract / summary 快取的 original_prompt 是含新聞原文的完整抽取 prompt，絕不可因查詢失敗而失效，否則重建/續傳時會白白重打 LLM。
 QUERY_CACHE_TYPES = ("query", "keywords")
 
 # 舊版失效機制把項目改名為 DELETED_<時間>_<key> 保留，造成快取檔只增不減；遇到時順手清掉。

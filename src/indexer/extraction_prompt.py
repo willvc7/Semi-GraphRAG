@@ -34,9 +34,6 @@ STRICT_ENTITY_TYPES = ENTITY_TYPES
 _ENTITY_RULES = "\n".join(f"- {t}：{d}" for t, d in ENTITY_TYPE_DEFINITIONS.items())
 _RELATION_RULES = "\n".join(f"- {t}：{d}" for t, d in RELATION_TYPE_DEFINITIONS.items())
 
-# 注意：所有 `{...}` 皆為 .format() 佔位符（來自 operate.py 的 context_base /
-# example_context_base），正文不得出現未轉義的大括號，否則 .format() 會拋 KeyError。
-# 因此類型/關係定義以字串串接插入，不使用 f-string。
 STRICT_SYSTEM_PROMPT = (
     """---角色---
 你是專精於半導體供應鏈的資深產業分析師與知識圖譜建構專家。

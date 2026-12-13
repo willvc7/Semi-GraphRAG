@@ -9,23 +9,19 @@ dependencies = [
     "uvicorn>=0.22.0",
     "pydantic>=2.0.0",
     "duckdb>=0.9.0",
-    "lightrag-hku>=1.4.16,<1.5",  # 依賴 1.4.x 內部 PROMPTS 與快取結構，升級前需驗證
+    "lightrag-hku>=1.4.16,<1.5",
     "feedparser>=6.0.0",
     "python-multipart>=0.0.9",
     "python-dotenv>=1.0.0",
     "loguru>=0.7.3",
     "pydantic-settings>=2.14.1",
     "pyyaml>=6.0.3",
-    # LightRAG 的 ollama 模組只在 import 時用 pipmaster 動態安裝，不在其相依清單中；
-    # uv 建立的 venv 沒有 pip，容器內動態安裝必定失敗（嵌入走 Ollama，服務直接起不來），故明確宣告
     "ollama>=0.6.5",
-    # graph_service / graph_audit 直接讀 GraphML；不能只靠 LightRAG 的間接依賴
     "networkx>=3.0",
 ]
 
 [dependency-groups]
 dev = [
-    # FastAPI TestClient 需要（路由測試）；正式環境另由 ollama 間接安裝
     "httpx>=0.28.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
@@ -33,7 +29,6 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# 程式一律以 src.* 匯入，必須從 repo 根目錄執行
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

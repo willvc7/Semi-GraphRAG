@@ -125,7 +125,6 @@ class GraphService:
                     clean_id = normalize_id(node_id)
                     
                     ent_type = (data.get("entity_type") or "dynamic_entity").lower()
-                    # 舊版泛用抽取的類型（organization/artifact…）對應到現行 schema
                     ent_type = LEGACY_TYPE_MAP.get(ent_type, ent_type)
                     
                     # 【對齊邏輯】檢查 GraphML 的 ID 是不是 DB 裡的某個公司名稱

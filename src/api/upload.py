@@ -43,7 +43,6 @@ def _validate_and_save_csv(filename: str, raw: bytes) -> str:
         raise HTTPException(status_code=400, detail="僅接受 UTF-8 編碼的 CSV 檔案（可含 BOM）")
 
     reader = csv.DictReader(io.StringIO(text))
-    # 以去空白後的欄名寫回，讀取端（CsvScraper）才能用 'summary' 等名稱取到值
     fieldnames = [(name or "").strip() for name in (reader.fieldnames or [])]
     reader.fieldnames = fieldnames
     missing = [col for col in REQUIRED_CSV_COLUMNS if col not in fieldnames]
@@ -79,7 +78,6 @@ async def upload_csv(file: UploadFile = File(...)):
     if not seed_entities:
         raise HTTPException(status_code=400, detail="目前沒有 seed entities，無法執行共現過濾")
 
-    # 最多讀到上限 + 1 byte 就足以判斷超過大小；舊版整檔讀進記憶體後才檢查
     raw = await file.read(MAX_UPLOAD_SIZE + 1)
     save_path = _validate_and_save_csv(file.filename or "", raw)
 

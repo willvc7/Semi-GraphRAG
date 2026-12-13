@@ -1,4 +1,3 @@
-# src/utils/logger.py
 import logging
 import os
 import re
@@ -9,13 +8,10 @@ from dotenv import load_dotenv
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
-# 本模組是最早被 import 的專案模組：在此把 .env 載入 os.environ，
-# 讓 LOG_LEVEL / APP_ENV / ADMIN_API_TOKEN 等設定不依賴 import 順序（不覆蓋已存在的環境變數）
 load_dotenv()
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
-# 外部傳入的 X-Correlation-ID 只接受安全字元，避免換行等字元偽造日誌行
 _CORRELATION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 class InterceptHandler(logging.Handler):
@@ -28,10 +24,8 @@ class InterceptHandler(logging.Handler):
 
         frame, depth = logging.currentframe(), 2
         while frame:
-            # 取得當前 frame 所在的模組名稱
             module_name = frame.f_globals.get("__name__", "")
             
-            # 判斷是否隸屬於標準 logging, loguru 或是這支 logger.py 檔案本身
             is_logging_module = module_name == "logging" or module_name.startswith("logging.")
             is_loguru_module = module_name == "loguru" or module_name.startswith("loguru.")
             is_current_file = frame.f_code.co_filename == __file__
@@ -45,7 +39,6 @@ class InterceptHandler(logging.Handler):
             level, record.getMessage()
         )
 
-# 初始化 Loguru
 logger.remove()
 
 def _quota_noise_filter(record):
@@ -65,7 +58,6 @@ def _quota_noise_filter(record):
         return False
     return True
 
-# 請求之外（背景擷取、CLI 腳本）沒有 correlation_id，以 "-" 佔位，format 才不會 KeyError
 logger.configure(extra={"correlation_id": "-"})
 
 try:

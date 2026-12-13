@@ -27,17 +27,17 @@ async def test_only_query_and_keywords_entries_of_this_query_are_removed():
     store = FakeCacheStore(
         {
             "local:query:1": entry("query"),
-            "local:keywords:2": entry("keywords", f"  {QUERY}  "),  # 前後空白視為同一查詢
-            "default:extract:3": entry("extract"),  # 抽取快取：絕不可刪
+            "local:keywords:2": entry("keywords", f"  {QUERY}  "),
+            "default:extract:3": entry("extract"),
             "default:summary:4": entry("summary"),
             "local:query:5": entry("query", "別的問題"),
-            "DELETED_20260101_local:query:6": entry("query", "舊版殘留"),  # 舊版改名保留的項目順手清掉
+            "DELETED_20260101_local:query:6": entry("query", "舊版殘留"),
         }
     )
     await LightRAGCacheManager(SimpleNamespace(llm_response_cache=store)).invalidate_query_cache(QUERY)
 
     assert sorted(store._data) == ["default:extract:3", "default:summary:4", "local:query:5"]
-    assert store.flushed == 1  # 要呼叫 index_done_callback 才會真正落盤
+    assert store.flushed == 1
 
 
 async def test_nothing_to_delete_does_not_flush():
