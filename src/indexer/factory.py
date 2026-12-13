@@ -106,9 +106,16 @@ def _check_embedding_meta(work_dir: str, provider: str) -> None:
             )
         return
 
-    # 首次建立（或舊 workspace 尚無紀錄）：以目前設定為準寫入
+    # 已有向量卻沒有紀錄：無從得知向量出自哪個模型。舊版在這裡假設「就是目前設定」並寫入紀錄，
+    # 之後同維度換模型就再也偵測不到——正好放行了這個檢查要防的情況，所以改為拒絕啟動。
     if has_vectors:
-        logger.warning(f"workspace 尚無嵌入模型紀錄，假設既有向量來自目前設定 {current}")
+        raise RuntimeError(
+            f"workspace {work_dir} 已有向量（vdb_*.json）但沒有 {EMBEDDING_META_FILE}，無法確認向量出自哪個嵌入模型。"
+            "請執行 `uv run python -m src.tasks.reindex_workspace --fresh` 以目前設定重建；"
+            f"若確定既有向量就是目前設定 {current} 產生的，可手動建立 {meta_path} 寫入這組值。"
+        )
+
+    # 全新 workspace：以目前設定為準寫入
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(current, f, ensure_ascii=False, indent=2)
 
@@ -142,7 +149,18 @@ def create_lightrag_instance(work_dir: str) -> LightRAG:
         },
 
         chunk_token_size=settings.llm.rag.chunk_size,
-        chunk_overlap_token_size=settings.llm.rag.overlap
+        chunk_overlap_token_size=settings.llm.rag.overlap,
+
+        # 以下欄位的 dataclass 預設值在 import lightrag 時就從環境變數讀定（lightrag 比 settings 先載入），
+        # 不明確傳入就會停在 LightRAG 預設（timeout 180 秒、門檻 0.2），設定檔的值完全不生效。
+        default_llm_timeout=settings.llm.timeout_seconds,
+        # LightRAG 另有 int 型別的 `cosine_threshold` 欄位，傳小數會被丟棄；真正生效的是這個 float 欄位
+        cosine_better_than_threshold=settings.llm.rag.cosine_threshold,
+        top_k=settings.llm.rag.top_k,
+        chunk_top_k=settings.llm.rag.chunk_top_k,
+        max_entity_tokens=settings.llm.rag.max_entity_tokens,
+        max_relation_tokens=settings.llm.rag.max_relation_tokens,
+        max_total_tokens=settings.llm.rag.max_total_tokens,
     )
 
 

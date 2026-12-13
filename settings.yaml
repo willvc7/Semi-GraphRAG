@@ -34,7 +34,9 @@ llm:
   # 用 -latest 別名，避免固定版本被下架（404）或長時間過載（503）；需要可重現結果時可改回固定版本
   model: "gemini-flash-lite-latest"
   max_async: 1
-  timeout_seconds: 3000
+  # 單次 LLM 呼叫逾時（LightRAG worker 上限為 2 倍）。舊值 3000 從未生效，實際一直是 LightRAG 預設的 180 秒，
+  # 曾造成抽取逾時失敗；max_async=1 時一個卡住的呼叫會擋住整條擷取，因此改為 600。
+  timeout_seconds: 600
   num_ctx: 32768 #16384
   temperature: 0.2
 
@@ -57,7 +59,9 @@ llm:
     top_k: 20
     # chunk 變大後同步調降：8 × 1200 ≈ 9.6k tokens，加上實體/關係上下文仍低於 max_total_tokens
     chunk_top_k: 8
-    cosine_threshold: 0.5
+    # 向量檢索相似度下限。舊值 0.5 從未生效，實際一直是 0.2；維持 0.2 以保留現有檢索行為，
+    # 要收緊請先用固定題組比較召回與引用通過率。
+    cosine_threshold: 0.2
     max_entity_tokens: 6000
     max_relation_tokens: 8000
     max_total_tokens: 30000
@@ -69,6 +73,7 @@ llm:
 prompts:
   user_prompt: |
     在回答中，對於每個引用的事實，必須在相應的句子或段落末尾添加引用標籤，格式為 [n]，其中 n 對應結尾 References 部分的編號，編號對應的內容必須是【新聞URL】。
+    方括號 [ ] 只能用於引用標籤；年份、季度、製程節點、產品型號等一般文字不要加方括號（例如寫 2026 年、Q4、5nm，而不是 [2026]、[Q4]、[5nm]）。References 每一行只寫「- [n] 新聞URL」，URL 後不加標點或標題。
 
   # 實體抽取規則已移到程式碼（此版 LightRAG 不讀取外部 prompt 檔，也解析不了 JSON 輸出）：
   #   - 類型/關係定義：src/indexer/schema.py（單一真實來源）

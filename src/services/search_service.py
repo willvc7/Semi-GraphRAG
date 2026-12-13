@@ -16,6 +16,56 @@ from src.utils.errors import describe_service_failure
 # =====================================================================
 indexer_instance = GraphIndexer()
 
+
+# References 條目裡的 URL。LightRAG 給模型的參考清單只有 URL（file_path），但模型偶爾會加句號、
+# 包成 Markdown 連結 [標題](URL) 或在 URL 後補標題；先抽出 URL 再比對，比對本身仍要求與語料完全相等。
+_URL_IN_TEXT = re.compile(r"https?://[^\s<>\[\]「」『』（）【】《》\"'`]+")
+_URL_TRAILING_PUNCT = "。．.,，、;；:：!！?？*_"
+
+# 引用範圍 [1-3] / [1–3] / [1~3]，可與合併式混用 [1, 3-5]
+_CITATION_ITEM = r"\d+(?:\s*[-–—~]\s*\d+)?"
+_CITATION_LIST_PATTERN = re.compile(rf"\[\s*({_CITATION_ITEM}(?:\s*[,，、]\s*{_CITATION_ITEM})*)\s*\]")
+_MAX_CITATION_RANGE = 20  # [2020-2026] 這類展開後也會因找不到條目而被拒；上限只是防止 [1-99999] 炸開
+
+
+def extract_reference_target(text: str) -> str:
+    """References 條目的比對鍵：有 URL 就取 URL（去掉尾端標點與不成對的右括號），否則原樣回傳。"""
+    s = text.strip().strip("*_` ").strip()
+    m = _URL_IN_TEXT.search(s)
+    if not m:
+        return s
+    url = m.group(0)
+    while url:
+        if url[-1] in _URL_TRAILING_PUNCT:
+            url = url[:-1]
+        elif url[-1] == ")" and url.count("(") < url.count(")"):
+            url = url[:-1]
+        else:
+            break
+    return url
+
+
+def expand_citation_groups(text: str) -> str:
+    """把 [1, 2]、[1-3]、[1, 3-5] 展開成 [1][2]…，之後統一以單一 [n] 驗證與重新編號。
+
+    範圍不展開的話會被當成非數字標記整份拒答；直接放行則等於讓未驗證的引用過關。
+    倒序或過大的範圍維持原樣，交給後續驗證拒絕。
+    """
+    def expand(match: re.Match) -> str:
+        ids: list[int] = []
+        for item in re.split(r"\s*[,，、]\s*", match.group(1).strip()):
+            bounds = [int(x) for x in re.findall(r"\d+", item)]
+            if len(bounds) == 1:
+                ids.append(bounds[0])
+                continue
+            lo, hi = bounds
+            if lo > hi or hi - lo + 1 > _MAX_CITATION_RANGE:
+                return match.group(0)
+            ids.extend(range(lo, hi + 1))
+        return "".join(f"[{n}]" for n in ids)
+
+    return _CITATION_LIST_PATTERN.sub(expand, text)
+
 def get_indexer() -> GraphIndexer:
     return indexer_instance
 
@@ -36,8 +86,6 @@ class SearchService:
         self.line_pattern = re.compile(
             r'^\s*[-*+]?\s*\*?\[?(\d+)\]?\.?\s*(.+)$'
         )
-        # 合併式引用 [1, 2] / [1，2] → 拆成 [1][2] 再驗證
-        self.citation_group_pattern = re.compile(r'\[(\d+(?:\s*[,，、]\s*\d+)+)\]')
         # 非數字的方括號引用（如 [美光]、[DDR5]、[KG]）：無法對應任何來源，視為未驗證。
         # 排除 Markdown 連結 [文字](網址)。
         self.non_numeric_tag_pattern = re.compile(r'\[(?!\d+\])([^\[\]\n]{1,60})\](?!\()')
@@ -64,18 +112,20 @@ class SearchService:
         attempt = 0
         full_answer = ""
         real_sources_map = {}
-        llm_failed = False  # 最近一次嘗試是否因 LLM 服務錯誤（而非引用驗證）失敗
+        # 任一輪遇到服務錯誤（嵌入/LLM 連線、配額、過載、空回應）就記下來，不隨下一輪重設：
+        # 舊版只看最後一輪，「第 1 輪 429 → 第 2 輪回答缺引用」會回 500 叫使用者調整問題，方向完全錯誤。
+        service_failed = False
+        citation_failed = False  # 任一輪拿到回答但未通過引用驗證
         failure_message = ""  # LightRAG 回報的原始錯誤，用來判斷是嵌入還是 LLM 出問題
 
         while attempt < max_retries:
             attempt += 1
-            llm_failed = False
             logger.info(f"Generating answer attempt {attempt}/{max_retries}")
             try:
                 try:
                     answer_obj = await self.indexer.query(query_text, **query_kwargs)
                 except QueryFailedError as e:
-                    llm_failed = True
+                    service_failed = True
                     failure_message = str(e)
                     logger.warning(f"Attempt {attempt}: 查詢失敗（{describe_service_failure(failure_message)}）")
                     continue
@@ -83,7 +133,7 @@ class SearchService:
                 # LightRAG 在 LLM 呼叫失敗（503 過載、404 模型不存在、配額用盡）時
                 # 會吞掉例外並回傳 None，需與「回答缺少引用」區分開來
                 if answer_obj is None:
-                    llm_failed = True
+                    service_failed = True
                     logger.warning(f"Attempt {attempt}: LLM 未回傳任何內容（模型服務錯誤、配額或模型名稱無效）。")
                     continue
 
@@ -98,14 +148,13 @@ class SearchService:
                     full_answer = str(answer_obj)
 
                 if not full_answer.strip():
-                    llm_failed = True
+                    service_failed = True
                     logger.warning(f"Attempt {attempt}: LLM 回傳空白內容。")
                     continue
 
-                full_answer = self.citation_group_pattern.sub(
-                    lambda m: "".join(f"[{n}]" for n in re.findall(r"\d+", m.group(1))),
-                    full_answer,
-                )
+                full_answer = expand_citation_groups(full_answer)
+                # 以下每個 continue 都是「回答未通過引用驗證」；通過時在 break 前重設
+                citation_failed = True
 
                 if "I'm not able to provide an answer to that question" in full_answer:
                     logger.warning(f"Attempt {attempt}: 無法建構查詢上下文；傳回空結果。無法回答這個問題。")
@@ -143,8 +192,8 @@ class SearchService:
                     if line_match:
                         old_id = int(line_match.group(1))
                         title = line_match.group(2).strip()
-                        # 只剝除包在兩端的 Markdown 強調符號；URL 內部的 _ 必須保留，否則會對不到真實網址
-                        title = title.strip("*_` ").strip()
+                        # 抽出 URL 作為比對鍵（容忍句號、Markdown 連結、URL 後接標題）；URL 內部的 _ 保留
+                        title = extract_reference_target(title)
                         
                         if old_id in in_text_tags and title:
                             titles_to_find.add(title)
@@ -187,6 +236,7 @@ class SearchService:
                     continue
                     
                 logger.success(f"Attempt {attempt}: 文獻驗證完畢。")
+                citation_failed = False
                 break
                     
             except Exception as e:
@@ -195,11 +245,12 @@ class SearchService:
                     raise HTTPException(status_code=500, detail="檢索與生成時發生連續錯誤，請稍後再試。")
 
         if not real_sources_map:
-            if llm_failed:
-                raise HTTPException(
-                    status_code=502,
-                    detail=describe_service_failure(failure_message),
-                )
+            if service_failed:
+                # 重試次數被服務錯誤吃掉時，使用者該做的是稍後再試，而不是改寫問題
+                detail = describe_service_failure(failure_message)
+                if citation_failed:
+                    detail += "（其餘嘗試的回答未通過引用驗證）"
+                raise HTTPException(status_code=502, detail=detail)
             raise HTTPException(status_code=500, detail="無法產生具備有效參考來源的回答，請調整您的問題或稍後再試。")
         
         # 標籤整理與過濾

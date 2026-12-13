@@ -221,7 +221,7 @@ class GraphIndexer:
         try:
             rag_cfg = settings.llm.rag
             # 檢索參數必須明確傳入：QueryParam 的預設值在 import lightrag 時就從環境變數讀定，
-            # 而 lightrag 比 settings 先被 import，settings 寫入的 CHUNK_TOP_K 等環境變數來不及生效。
+            # 不傳就是 LightRAG 預設值，settings.yaml 的設定不會生效。
             param = QueryParam(
                 mode=kwargs.get("mode", rag_cfg.mode),
                 only_need_context=kwargs.get("only_need_context", False),

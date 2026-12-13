@@ -185,3 +185,98 @@ def test_public_failure_reason_hides_internal_details():
     assert "/srv" not in reason
     assert "PermissionError" in reason and "abc123" in reason
     assert "Ollama" in public_failure_reason(ConnectionError("Failed to connect to Ollama"), "abc123")
+
+
+# --- References 條目格式容錯（比對仍要求與語料 URL 完全相等）---
+
+@pytest.mark.parametrize(
+    "ref_line",
+    [
+        f"- [1] {URL_A}",
+        f"- [1] {URL_A}。",
+        f"- [1] {URL_A}.",
+        f"- [1] [台積電擴產]({URL_A})",
+        f"- [1] {URL_A} 台積電擴產",
+        f"- [1] **{URL_A}**",
+        f"- [1] <{URL_A}>",
+    ],
+    ids=["plain", "fullwidth-period", "period", "markdown-link", "url-then-title", "bold", "angle-brackets"],
+)
+async def test_reference_line_formats_still_verify(ref_line):
+    indexer = FakeIndexer(f"台積電擴產 [1]。\n\n### References\n\n{ref_line}")
+    result = await search(indexer)
+    assert [s.url for s in result.used_sources] == [URL_A]
+
+
+async def test_reference_with_url_not_in_corpus_is_still_rejected():
+    bad = "台積電擴產 [1]。\n\n### References\n\n- [1] [台積電擴產](https://example.com/news/fabricated)"
+    indexer = FakeIndexer(bad, bad, bad)
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 500
+
+
+# --- 方括號：範圍展開、非引用標記 ---
+
+async def test_citation_range_is_expanded_and_verified():
+    url_c = "https://example.com/news/micron"
+    repo = FakeDocRepo(urls=(URL_A, URL_B, url_c))
+    indexer = FakeIndexer(answer("三家同步擴產 [1-3]。", {1: URL_A, 2: URL_B, 3: url_c}))
+    result = await search(indexer, repo)
+    assert result.answer == "三家同步擴產 [1][2][3]。"
+    assert [s.url for s in result.used_sources] == [URL_A, URL_B, url_c]
+
+
+async def test_mixed_group_and_range_is_expanded():
+    url_c = "https://example.com/news/micron"
+    repo = FakeDocRepo(urls=(URL_A, URL_B, url_c))
+    indexer = FakeIndexer(answer("擴產 [1, 2–3]。", {1: URL_A, 2: URL_B, 3: url_c}))
+    result = await search(indexer, repo)
+    assert result.answer == "擴產 [1][2][3]。"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "台積電擴產 [1]，美光跟進 [美光]。",  # 非數字標記不指向任何來源
+        "台積電擴產 [1]，三星跟進 [9]。",  # 只有 1 個來源，[9] 懸空
+        "台積電擴產 [1-3]。",  # 範圍展開後 [2][3] 懸空
+        "台積電擴產 [1]，展望 [2026]。",  # 年份寫成引用標記：無法和引用區分，拒答（由提示詞避免）
+        "台積電擴產 [1]，[Q4] 營收創高。",
+    ],
+    ids=["named-tag", "out-of-range", "range-beyond-refs", "year-tag", "quarter-tag"],
+)
+async def test_unverifiable_bracket_tags_are_rejected(body):
+    bad = answer(body, {1: URL_A})
+    indexer = FakeIndexer(bad, bad, bad)
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 500
+
+
+# --- 混合失敗的最終狀態碼 ---
+
+async def test_service_failure_then_citation_failure_is_502():
+    """重試被服務錯誤吃掉一部分時，問題不在使用者的提問：回 502，並註明其餘嘗試未通過驗證。"""
+    no_refs = "台積電擴產 [1]。"
+    indexer = FakeIndexer(QueryFailedError("429 RESOURCE_EXHAUSTED quota"), no_refs, no_refs)
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 502
+    assert "引用驗證" in exc.value.detail
+
+
+async def test_citation_failure_then_service_failure_is_502():
+    no_refs = "台積電擴產 [1]。"
+    indexer = FakeIndexer(no_refs, no_refs, QueryFailedError("503 UNAVAILABLE"))
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 502
+
+
+async def test_only_citation_failures_stay_500():
+    no_refs = "台積電擴產 [1]。"
+    indexer = FakeIndexer(no_refs, no_refs, no_refs)
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 500
