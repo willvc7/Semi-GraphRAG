@@ -1,4 +1,4 @@
-# semi-graphrag
+# Semi-GraphRAG
 
 **半導體供應鏈因果知識圖譜 RAG 系統**：從新聞中抽取企業、技術與事件之間的因果關係，建成知識圖譜，並提供**每個答案都附可驗證來源**的問答服務。
 
@@ -15,18 +15,18 @@
 
 ## 專案背景
 
-企業導入 LLM 時，最常見的疑慮是「答案能不能信」。一般 RAG 系統即使附上引用，也無法保證引用真的存在、內容真的出自該來源。
+企業導入 LLM 時，最常見的疑慮是「答案能不能信」。一般 RAG 系統即使附上引用，也無法保證引用指向真實存在的來源。
 
 本專案以半導體供應鏈為領域，聚焦兩個問題：
 
-1. **可驗證性**：系統檢查回答中的每一個引用是否對應到真實的新聞來源；無法佐證時拒絕作答，而不是回傳可能錯誤的內容。
+1. **可驗證性**：系統檢查回答中的每一個引用是否對應到語料中真實存在的新聞；引用對不上時拒絕作答，而不是回傳可能捏造來源的內容。（目前驗證的是「來源存在」，不是「該句由該來源支持」，見[已知限制](#已知限制與未來規劃)。）
 2. **因果可視化**：以知識圖譜呈現「哪個事件影響了誰」，讓使用者看到完整的影響鏈，而不只是一段摘要文字。
 
 ## 核心功能
 
 | 功能 | 說明 |
 |---|---|
-| 引用驗證（幻覺攔截） | 回答中的 `[n]` 引用逐一比對新聞來源；驗證失敗會清除快取並重試，仍失敗則拒絕回答 |
+| 引用驗證（幻覺攔截） | 回答中的 `[n]` 引用逐一比對語料中的新聞 URL；驗證失敗會清除快取並重試，仍失敗則拒絕回答（服務錯誤回 502、引用驗證失敗回 500） |
 | 混合知識圖譜 | 人工維護的產業本體（公司 → 供應鏈上中下游）與 LLM 從新聞抽取的動態因果關係合併，並對齊實體 ID |
 | 受控的實體與關係抽取 | 供應鏈 schema：實體 5 類（公司、技術、產品／材料、事件、地點）、關係 8 類（供應、依賴、生產、競爭、投資、位於、導致、緩解）；抽取後以別名表自動合併同一實體（如 TSMC、Samsung → 台積電、三星電子），並以稽核腳本量測合規率 |
 | 增量擷取與中斷續傳 | 以 URL 去重；因 API 配額或程式中斷而未完成的文件，下次執行自動續傳 |
@@ -87,7 +87,7 @@ uv sync
 #    本機開發也可改為取消註解 APP_ENV=development，未設權杖時管理端點免驗證
 cp .env.example .env
 
-# 3. 載入產業本體（需在啟動服務前執行：本體中的公司名稱會成為擷取時的 seed 實體）
+# 3. 載入產業本體（需在啟動服務前執行：本體中的公司名稱會成為擷取時的 seed 實體；repo 附的是小型範例，見「資料來源」）
 uv run python -m src.ingestion.ontology_loader
 
 # 4. 啟動服務（預設 http://localhost:8888）
@@ -141,7 +141,9 @@ curl -X POST http://localhost:8888/api/v1/search \
 
 ### 資料來源
 
-本 repo 不含真實新聞資料。可透過管理介面上傳 CSV（欄位：`title`、`summary`、`link`、`published_at`），或在管理介面的「來源與 Seed」分頁勾選 RSS 來源。擷取時只保留至少提到兩個 seed 實體的文章。
+**產業本體**：repo 只附一份示範用的小型範例 [`static_ontology.sample.json`](data/ontology/static_ontology.sample.json)（30 家知名公司、8 個本專案自訂分類），不代表完整產業鏈。要用自己的資料，依相同格式放在 `data/ontology/static_ontology.json`（已 gitignore），載入時會優先採用。本專案開發與文中的實測數據使用約 400 家公司的完整本體，因第三方資料授權限制未收錄。
+
+**新聞**：本 repo 不含真實新聞資料。可透過管理介面上傳 CSV（欄位：`title`、`summary`、`link`、`published_at`），或在管理介面的「來源與 Seed」分頁勾選 RSS 來源。擷取時只保留至少提到兩個 seed 實體的文章。
 
 ### 切換 LLM 供應商
 
@@ -165,7 +167,7 @@ curl -X POST http://localhost:8888/api/v1/search \
 | `POST` | `/api/v1/search` | | 圖譜 RAG 問答，回傳答案與已驗證來源（請求欄位見下表） |
 | `GET` | `/api/v1/graph/export` | | 匯出合併後的圖譜節點與關係；`mode=full`（預設）或 `core`，`top_companies` 控制核心視圖的公司數 |
 | `GET` | `/api/v1/entities` | | 列出圖譜實體 |
-| `POST` | `/api/v1/entities/edit` | ✅ | 編輯或重新命名實體 |
+| `POST` | `/api/v1/entities/edit` | ✅ | 編輯或重新命名實體（只開放名稱、類型、描述；類型須在 schema 內或維持原類型） |
 | `POST` | `/api/v1/entities/merge` | ✅ | 合併重複實體 |
 | `DELETE` | `/api/v1/entities/{entity_name}` | ✅ | 刪除實體及其關係 |
 | `POST` | `/api/v1/ingest/trigger` | ✅ | 於背景觸發新聞擷取與索引，回傳 `job_id` |
@@ -175,7 +177,7 @@ curl -X POST http://localhost:8888/api/v1/search \
 | `GET` | `/api/v1/ingest/sources` | | 目前生效的 RSS / CSV 來源 |
 | `GET` | `/api/v1/admin/config` | | 目前生效的來源、seed 實體與本體統計 |
 | `PUT` | `/api/v1/admin/config` | ✅ | 更新來源與自訂 seed（寫入 `data/admin_overrides.json`，不改 `settings.yaml`） |
-| `POST` | `/api/v1/admin/ontology/reload` | ✅ | 重新載入 `data/ontology/static_ontology.json` 至 DuckDB（冪等） |
+| `POST` | `/api/v1/admin/ontology/reload` | ✅ | 重新載入產業本體至 DuckDB（冪等） |
 
 `/api/v1/search` 請求欄位（除 `query` 外皆選填，未指定時用 `settings.yaml`）：
 
@@ -220,8 +222,11 @@ docs/             技術文件
 ## 已知限制與未來規劃
 
 - 自動化測試只涵蓋不需要 LLM 的邏輯；LLM 抽取與回答品質仍靠 `graph_audit` 與人工檢查
+- 引用驗證只確認引用的 URL 存在於語料，不檢查該句內容是否真的由那篇新聞支持（語意支撐驗證尚未實作）
 - 動態圖譜品質取決於 LLM 抽取結果：實體重複與類型錯誤由抽取後的正規化處理（`src.tasks.normalize_graph`），品質以 `src.tasks.graph_audit` 量測；關係判斷錯誤仍需透過管理介面人工修正
 - 約 24% 的實體沒有任何關係（孤立節點；2026-12-10 量測為 1844 個中 439 個），主因是 schema 未涵蓋「採用／屬於」類關係；媒體、股市指數等非實體由 `data/ontology/non_entities.json` 自動移除，其餘在全圖預設隱藏。成因分析、取捨與優化方向見 [docs/graph-audit/isolated-nodes.md](docs/graph-audit/isolated-nodes.md)
+- `GET /api/v1/entities` 一次回傳全部實體（約 1800 筆、1 MB），尚未分頁
+- `/api/v1/search` 沒有內建限流；圖譜匯出每次重讀 GraphML，尚未快取
 - 規劃加入事件影響傳播分析（例如：某供應商斷供時，下游受影響的企業）
 
 ## 技術文件
@@ -229,3 +234,7 @@ docs/             技術文件
 - [設計亮點與取捨](docs/design-highlights.md)：每項設計決策解決什麼問題、怎麼做、為什麼，附實測數據
 - [孤立節點：成因、取捨與優化方向](docs/graph-audit/isolated-nodes.md)
 - [JSONL 資料損毀排查紀錄](docs/jsonl-joined-lines-troubleshooting.md)
+
+## 授權
+
+程式碼與範例資料以 [MIT License](LICENSE) 授權。新聞內容與使用者自備的產業本體不在此範圍。
