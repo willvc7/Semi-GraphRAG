@@ -25,7 +25,6 @@ async def search_graph(
     request: SearchRequest,
     search_service: SearchService = Depends(get_search_service)
 ):
-    # 將 Pydantic 模型轉為字典，並過濾掉值為 None 的項目
     query_params = request.model_dump(exclude_none=True)
 
     return await search_service.execute_search(request.query, **query_params)
@@ -33,7 +32,6 @@ async def search_graph(
 @router.get("/graph/export")
 async def export_graph(
     graph_service: GraphService = Depends(),
-    # 舊版是 str：傳錯值（mode=bogus）也回 200 + 完整圖，Swagger 也看不出合法值
     mode: Literal["full", "core"] = Query(default="full"),
     top_companies: int = Query(default=30, ge=1, le=500),
 ):

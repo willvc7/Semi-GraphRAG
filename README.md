@@ -151,6 +151,10 @@ curl -X POST http://localhost:8888/api/v1/search \
 
 嵌入模型固定記錄在 workspace 的 `embedding_meta.json`；換嵌入模型必須執行 `uv run python -m src.tasks.reindex_workspace --fresh` 重建（預設保留 LLM 抽取快取，已抽取過的段落不再呼叫 LLM）。
 
+### 新聞過濾名單
+
+ETL 只收錄命中至少兩個公司實體的新聞。部分公司簡稱與常用詞同形（如「全新」「大同」），這份排除名單與半導體領域詞都在 `settings.yaml` 的 `etl` 區段，新增本體公司後若發現誤收，加到 `ambiguous_seed_names` 即可，不需改程式。
+
 | 供應商 | 設定值 | 需求 |
 |---|---|---|
 | Gemini（預設） | `gemini` | `.env` 中設定 `GEMINI_API_KEY` |

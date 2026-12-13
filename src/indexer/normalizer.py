@@ -29,7 +29,6 @@ ALIASES_PATH = os.path.join("data", "ontology", "entity_aliases.json")
 NON_ENTITIES_PATH = os.path.join("data", "ontology", "non_entities.json")
 
 
-# 公司名稱常見的法律形式/集團字尾：「應用材料公司」與「應用材料」視為同一實體
 _COMPANY_SUFFIX = re.compile(
     r"(股份有限公司|有限公司|公司|集團|控股|inc\.?|corp\.?|corporation|co\.?,?ltd\.?|ltd\.?)$"
 )
@@ -256,7 +255,6 @@ async def apply_normalization(rag, plan: NormalizationPlan, prune: bool = False)
 
     if deleting:
         # 原本只連到被刪節點的實體會變成孤立節點，一併清除；原本就孤立的不動
-        # （舊版會刪掉所有 deg-0 節點，連同只被提及、尚未抽出關係的合法實體）
         connected_after = await _connected_ids(rag)
         existing = {n.get("id") for n in await rag.chunk_entity_relation_graph.get_all_nodes()}
         orphaned = [n for n in connected_before - connected_after if n in existing]

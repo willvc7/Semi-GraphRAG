@@ -8,9 +8,7 @@ from src.utils.logger import logger, force_hijack_loggers
 from src.indexer.factory import create_lightrag_instance, llm_generation_kwargs
 from src.indexer.cache_manager import LightRAGCacheManager
 
-# 前端「回答長度」→ LightRAG 原生 response_type（寫進回答提示詞的 {response_type}，也在查詢快取鍵裡，
-# 不同長度各自快取）。用提示詞控制篇幅而不是 max_output_tokens 硬截斷：截斷會切掉 [n] 引用與參考段落，
-# 讓引用驗證失敗並重試。
+
 RESPONSE_TYPES = {
     "short": "Single Paragraph",
     "bullets": "Bullet Points",
@@ -248,7 +246,7 @@ class GraphIndexer:
                 # 查詢快取鍵不含溫度：同一題重問會直接用快取，不論溫度（刻意的取捨，換溫度只影響新問題）。
                 param.model_func = partial(
                     self.rag.llm_model_func,
-                    _priority=5,  # 與 LightRAG 查詢預設的優先序相同
+                    _priority=5,
                     **llm_generation_kwargs(settings.llm.provider.lower(), temperature),
                 )
 
@@ -256,7 +254,6 @@ class GraphIndexer:
                 if key not in ["mode", "only_need_context", "user_prompt"]:
                     setattr(param, key, value)
                     
-            # 不用 aquery：它把 aquery_llm 的 failure 狀態與錯誤訊息丟掉，只剩 None
             result = await self.rag.aquery_llm(query, param)
             if result.get("status") == "failure":
                 raise QueryFailedError(result.get("message") or "Query failed")

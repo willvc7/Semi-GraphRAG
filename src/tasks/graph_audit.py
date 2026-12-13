@@ -62,12 +62,11 @@ def audit(workspace: str = DEFAULT_WS, jsonl_path: str = DEFAULT_JSONL) -> dict:
     degrees = dict(G.degree())
     plan = plan_normalization(nodes, degrees, load_alias_table(), load_non_entity_rules())
     dup_groups = {t: s for t, (s, _) in plan.merges.items()}
-    # 孤立比例依類型拆開：technology 偏高代表 schema 缺「採用／屬於」這類關係
+
     isolated_by_type = Counter(
         (nodes[n].get("entity_type") or "").lower() for n, d in degrees.items() if d == 0
     )
 
-    # 語料覆蓋率：processed_docs.jsonl 的不重複 URL 有多少已在 LightRAG doc_status
     corpus_urls = set()
     if os.path.exists(jsonl_path):
         with open(jsonl_path, "r", encoding="utf-8") as f:
@@ -81,7 +80,7 @@ def audit(workspace: str = DEFAULT_WS, jsonl_path: str = DEFAULT_JSONL) -> dict:
     if os.path.exists(status_path):
         with open(status_path, "r", encoding="utf-8") as f:
             doc_status = json.load(f)
-    # dup-* 是 LightRAG 的「重複送件」紀錄（status=failed、無內容），不是待處理文件，不計入
+
     dup_markers = sum(1 for k in doc_status if k.startswith("dup-"))
     doc_status = {k: v for k, v in doc_status.items() if not k.startswith("dup-")}
     status_counts = Counter(v.get("status") for v in doc_status.values())

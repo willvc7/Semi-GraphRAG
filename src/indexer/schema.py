@@ -47,7 +47,6 @@ RELATION_TYPE_DEFINITIONS = {
     "MITIGATES": "A 緩解了 B 的風險或壓力。",
 }
 
-# 舊版（LightRAG 內建泛用 prompt）產生的類型 → 新 schema 類型。
 # 對不到的類型（person、data、content、concept、unknown…）視為 schema 外的雜訊。
 LEGACY_TYPE_MAP = {
     "organization": "company",

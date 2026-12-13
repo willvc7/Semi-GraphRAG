@@ -110,7 +110,7 @@ def repair_jsonl_file(path: str) -> dict:
     out_lines = []
     with open(path, "r", encoding="utf-8") as f:
         for line in f:
-            docs, _repaired = parse_line_fragments(line)
+            docs, _ = parse_line_fragments(line)
             if not docs:
                 continue
             for d in docs:

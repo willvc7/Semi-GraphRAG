@@ -6,8 +6,6 @@ from src.config.settings import settings
 from src.query.doc_repository import DocumentRepository, get_document_repository
 from src.indexer.engine import GraphIndexer, QueryFailedError
 from src.api.models import SearchResponse, SourceItem
-# 舊版一律說「LLM 過載或配額用盡」，Ollama 嵌入服務沒開也是同一句，會讓人查錯方向；
-# 分類邏輯與背景擷取共用，放在 src/utils/errors.py
 from src.utils.errors import describe_service_failure
 
 
@@ -17,8 +15,6 @@ from src.utils.errors import describe_service_failure
 indexer_instance = GraphIndexer()
 
 
-# References 條目裡的 URL。LightRAG 給模型的參考清單只有 URL（file_path），但模型偶爾會加句號、
-# 包成 Markdown 連結 [標題](URL) 或在 URL 後補標題；先抽出 URL 再比對，比對本身仍要求與語料完全相等。
 _URL_IN_TEXT = re.compile(r"https?://[^\s<>\[\]「」『』（）【】《》\"'`]+")
 _URL_TRAILING_PUNCT = "。．.,，、;；:：!！?？*_"
 
@@ -112,8 +108,6 @@ class SearchService:
         attempt = 0
         full_answer = ""
         real_sources_map = {}
-        # 任一輪遇到服務錯誤（嵌入/LLM 連線、配額、過載、空回應）就記下來，不隨下一輪重設：
-        # 舊版只看最後一輪，「第 1 輪 429 → 第 2 輪回答缺引用」會回 500 叫使用者調整問題，方向完全錯誤。
         service_failed = False
         citation_failed = False  # 任一輪拿到回答但未通過引用驗證
         failure_message = ""  # LightRAG 回報的原始錯誤，用來判斷是嵌入還是 LLM 出問題
@@ -130,8 +124,6 @@ class SearchService:
                     logger.warning(f"Attempt {attempt}: 查詢失敗（{describe_service_failure(failure_message)}）")
                     continue
 
-                # LightRAG 在 LLM 呼叫失敗（503 過載、404 模型不存在、配額用盡）時
-                # 會吞掉例外並回傳 None，需與「回答缺少引用」區分開來
                 if answer_obj is None:
                     service_failed = True
                     logger.warning(f"Attempt {attempt}: LLM 未回傳任何內容（模型服務錯誤、配額或模型名稱無效）。")
@@ -153,7 +145,7 @@ class SearchService:
                     continue
 
                 full_answer = expand_citation_groups(full_answer)
-                # 以下每個 continue 都是「回答未通過引用驗證」；通過時在 break 前重設
+
                 citation_failed = True
 
                 if "I'm not able to provide an answer to that question" in full_answer:
@@ -306,7 +298,7 @@ class SearchService:
         try:
             context = await self.indexer.query(query_text, **query_kwargs)
         except QueryFailedError as e:
-            # 舊版這裡拿到 None 會誤報「找不到相關上下文」(404)
+
             raise HTTPException(status_code=502, detail=describe_service_failure(str(e)))
         if inspect.isasyncgen(context):
             context = "".join([chunk async for chunk in context])

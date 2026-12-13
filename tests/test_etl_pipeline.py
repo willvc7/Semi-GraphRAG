@@ -3,6 +3,7 @@ from datetime import datetime
 
 import pytest
 
+from src.config.settings import EtlConfig, settings
 from src.ingestion.models import SemiconductorDocument
 from src.ingestion.pipeline import ETLPipeline
 
@@ -40,8 +41,17 @@ def test_ascii_names_match_on_word_boundaries(pipeline):
 
 
 def test_ambiguous_names_never_count(pipeline):
-    # 「全新」在 AMBIGUOUS_SEED_NAMES：即使是半導體新聞也不計入
+    # 「全新」在 settings.yaml 的 etl.ambiguous_seed_names：即使是半導體新聞也不計入
     assert pipeline._co_occurrence_filter("全新的晶圓廠由台積電興建") == ["台積電"]
+
+
+def test_filter_lists_come_from_settings(tmp_path, monkeypatch):
+    rules = EtlConfig(ambiguous_seed_names=["ASML"], domain_keywords=["CoWoS"], weak_seed_max_len=2)
+    monkeypatch.setattr(settings, "etl", rules)
+    p = ETLPipeline(SEEDS, output_dir=str(tmp_path))
+    assert p._co_occurrence_filter("ASML 與台積電合作") == ["台積電"]
+    assert p._co_occurrence_filter("聯電擴大晶圓合作") == []  # 「晶圓」已不在自訂的領域詞
+    assert p._co_occurrence_filter("聯電擴大 CoWoS 合作") == ["聯電"]  # 領域詞不分大小寫
 
 
 def test_weak_names_need_strong_entity_or_domain_keyword(pipeline):
