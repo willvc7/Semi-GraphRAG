@@ -31,7 +31,6 @@ export function initSettingsView(tabRegistry) {
     let extraSeeds = [];
     let seedEffective = [];
     let yamlSeeds = [];
-    let dbSeeds = [];
     let sourcesOverridden = false;
 
     // ===== 渲染 =====
@@ -64,7 +63,6 @@ export function initSettingsView(tabRegistry) {
         seedsCount.textContent = `共 ${seedEffective.length} 筆`;
         const extraSet = new Set(extraSeeds);
         const yamlSet = new Set(yamlSeeds);
-        const dbSet = new Set(dbSeeds);
 
         seedsList.innerHTML = seedEffective.map((name, i) => {
             const badge = extraSet.has(name)
@@ -108,7 +106,6 @@ export function initSettingsView(tabRegistry) {
             extraSeeds = data.seeds.extra || [];
             seedEffective = data.seeds.effective || [];
             yamlSeeds = data.seeds.yaml || [];
-            dbSeeds = data.seeds.db || [];
             renderSources();
             renderSeeds();
             renderOntology(data.ontology_stats || {});
@@ -174,7 +171,6 @@ export function initSettingsView(tabRegistry) {
             extraSeeds = res.data.seeds.extra || [];
             seedEffective = res.data.seeds.effective || [];
             yamlSeeds = res.data.seeds.yaml || [];
-            dbSeeds = res.data.seeds.db || [];
             seedAddInput.value = '';
             renderSeeds();
             toast(`已新增 seed「${name}」。`, 'success');
@@ -195,7 +191,6 @@ export function initSettingsView(tabRegistry) {
             extraSeeds = res.data.seeds.extra || [];
             seedEffective = res.data.seeds.effective || [];
             yamlSeeds = res.data.seeds.yaml || [];
-            dbSeeds = res.data.seeds.db || [];
             renderSeeds();
             toast(`已移除 seed「${name}」。`, 'success');
         } catch (error) {

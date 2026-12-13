@@ -25,7 +25,7 @@ const graphModeToggle = document.getElementById('graph-mode-toggle');
 function setPanelState(state) {
     currentPanelState = state;
     store.panelState = state;
-    let targetWidth = PANEL_WIDTHS.normal;
+    let targetWidth;
 
     if (state === 'hidden') {
         panel.style.display = 'none';

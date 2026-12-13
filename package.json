@@ -1,0 +1,14 @@
+{
+  "name": "semi-graphrag-frontend",
+  "private": true,
+  "description": "只用於前端 lint；前端本身沒有建置步驟，執行時不需要 Node",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint src/api/static/js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0"
+  }
+}

@@ -43,3 +43,6 @@ data/ontology/static_ontology.json
 
 # --- Workspace backups written by `reindex_workspace --fresh` ---
 .staging/
+
+# --- Frontend lint tooling ---
+node_modules/
