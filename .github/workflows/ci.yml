@@ -34,3 +34,16 @@ jobs:
       # 測試不需要 LLM、Ollama、GEMINI_API_KEY 或 data/ 下的語料
       - name: Run tests
         run: uv run pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t semi-graphrag:ci .
+
+      # 只 build 抓不到啟動才出現的缺漏：provider 模組是用到時才匯入，缺套件時 LightRAG 會當場嘗試安裝。
+      # --network none 讓它裝不成、直接失敗；啟動整個服務需要 API key 與 Ollama，這裡不做
+      - name: Import check
+        run: docker run --rm --network none semi-graphrag:ci python -c "import src.api.main, lightrag.llm.gemini, lightrag.llm.ollama"

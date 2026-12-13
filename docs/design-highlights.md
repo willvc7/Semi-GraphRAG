@@ -120,7 +120,7 @@
   - `--fresh` 清空前先完整備份到 `.staging/`；語料為空時中止，不清空 workspace。
   - 不帶 `--fresh` 絕不清空：中斷後重跑不會刪掉前一天的進度。
   - 保留抽取快取，未變更的 chunk 不再呼叫 LLM。
-- 嵌入從 Gemini 改用本機 Ollama：Gemini 嵌入免費額度每日 1000 次，整批重建約需 5 天。
+- 嵌入從 Gemini 改用本機 Ollama：Gemini 嵌入免費額度有每日限制。
 
 ### 11. 其他耐久性細節
 
