@@ -15,7 +15,7 @@
       "那斯達克", "Nasdaq", "道瓊", "標普500", "S&P 500", "MSCI全球小型指數"
     ],
     "forecasters": [
-      "野村證券", "麥格理", "KB證券"
+      "野村證券", "麥格理", "KB證券", "TrendForce", "集邦科技"
     ]
   },
   "isolated_description_patterns": [
