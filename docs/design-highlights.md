@@ -173,10 +173,12 @@
 - **請求追蹤**：每行日誌都帶 correlation ID；背景擷取沿用觸發請求的 ID，可以從一次 API 呼叫追到整個擷取流程。
 - **錯誤訊息指向真正的原因**（[search_service.py](../src/services/search_service.py)、[errors.py](../src/utils/errors.py)）：LightRAG 的 `aquery` 會吞掉例外、只回傳 None，所以舊版不論什麼錯都說「LLM 過載或配額用盡」，連本機 Ollama 嵌入服務沒開也是這句，會讓人查錯方向。現在改呼叫 `aquery_llm` 取得原始錯誤，分成 Ollama 連不上、配額用盡（429）、過載（503）、模型名稱錯誤（404）四種提示。背景擷取的失敗原因也用同一套分類。
 - **設定值必須真的傳到程式裡**（[factory.py](../src/indexer/factory.py)）：舊版把 `timeout_seconds`、`cosine_threshold` 寫進 `os.environ`，但 LightRAG 的 dataclass 預設值在 import 時就讀定，而 lightrag 一律比 settings 先載入，所以設定檔寫 3000 秒，實際一直是 180 秒（日誌 `Timeouts: Func: 180s`；2026-12-08 有 chunk 因此逾時失敗），門檻寫 0.5 實際是 0.2。現在全部從建構子明確傳入並以測試鎖住，環境變數匯出整段刪除。修正時把 timeout 改為 600（3000 秒在 `max_async=1` 下會讓一個卡住的呼叫擋住整條擷取 100 分鐘），門檻維持實際生效過的 0.2，避免修 bug 順便改變檢索行為。
-- **測試不依賴外部服務**（[tests/](../tests/)）：139 個測試（2026-12-13，含 TestClient 路由測試：權杖 401/403、請求驗證、實體編輯 schema 限制、上傳檢查）全部用假物件取代 LightRAG、LLM 與語料，CI 不需要 API key 或 Ollama。重點放在最容易靜默出錯、過去只靠註解保證的邏輯：引用驗證的每一種拒絕情況、錯誤分類（例如 `1503 ms` 不可被當成 503）、共現過濾的誤判規則、commit 必須早於續傳、查詢失敗只清 `query`/`keywords` 快取、管理覆寫的 `null` 與 `[]` 語意。新增測試時用「換回舊版程式，測試必須失敗」反向確認測試真的抓得到問題（實測：擷取工作清除與排隊狀態的舊版程式各有 1 個測試失敗；把 commit 移到續傳之後，順序測試失敗）。
+- **測試不依賴外部服務**（[tests/](../tests/)）：153 個測試（2026-12-13，含 TestClient 路由測試：權杖 401/403、請求驗證、實體編輯 schema 限制、上傳檢查）全部用假物件取代 LightRAG、LLM 與語料，CI 不需要 API key 或 Ollama。重點放在最容易靜默出錯、過去只靠註解保證的邏輯：引用驗證的每一種拒絕情況、錯誤分類（例如 `1503 ms` 不可被當成 503）、共現過濾的誤判規則、commit 必須早於續傳、查詢失敗只清 `query`/`keywords` 快取、管理覆寫的 `null` 與 `[]` 語意。新增測試時用「換回舊版程式，測試必須失敗」反向確認測試真的抓得到問題（實測：擷取工作清除與排隊狀態的舊版程式各有 1 個測試失敗；把 commit 移到續傳之後，順序測試失敗）。
 - **配額噪音過濾**（[logger.py](../src/utils/logger.py)）：LightRAG 在配額耗盡時會大量重試並洗版，只過濾這類訊息，其他錯誤照常保留。
 - **設定打錯字會被指出來**（[settings.py](../src/config/settings.py)）：Pydantic 會靜默忽略多餘的鍵。曾經 `settings.yaml` 把 `lightrag:` 拼成 `rightrag:`，因為預設值剛好相同而沒被發現，改了路徑卻不會生效。現在載入時會逐層比對 model，對不存在的鍵發出警告。
 - **資料授權與可重現性分開處理**（[ontology_loader.py](../src/ingestion/ontology_loader.py)）：完整產業本體整理自第三方平台，其條款未授權轉載，所以不進版控；repo 改附一份自行整理、分類自訂的小型範例，載入時有完整檔就用完整檔，否則退回範例。clone 下來的人不必準備資料就能跑起來，也不會散布沒有權利散布的內容。
+- **降級要讓使用者看得出來**（[graph_service.py](../src/services/graph_service.py)）：GraphML 由擷取中的 LightRAG 直接覆寫，匯出撞上時會讀到半個檔案；舊版整個匯出回 500。關係方向還原失敗更隱蔽：回 200、只記一行 log，圖上所有動態關係默默變成無方向。現在先重讀數次，仍失敗就回傳靜態本體，兩種情況都在回應的 `warnings` 標明，前端跳提示。
+- **健康檢查區分「壞掉」和「缺東西」**（[health.py](../src/api/health.py)）：只有索引未初始化回 503；Ollama 沒開或語料為空回 200 + `degraded`，因為重啟容器解決不了，不該讓 healthcheck 判定失敗。不探測雲端 LLM，避免健康檢查消耗配額。
 - **唯讀稽核工具**（[graph_audit.py](../src/tasks/graph_audit.py)）：不初始化 LightRAG、不呼叫 LLM，就能量測 schema 合規率、孤立節點、重複實體與語料覆蓋率，並輸出 JSON 供前後比較。
 - **Docker**：
   - 依 `uv.lock` 以 `--frozen` 安裝；虛擬環境放在 `/opt/venv`，避免被 bind-mount 蓋掉。

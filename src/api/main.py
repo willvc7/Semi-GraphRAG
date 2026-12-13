@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
+from src.api.health import router as health_router
 from src.api.routes import router
 from src.api.security import ENVIRONMENT
 from src.utils.logger import CorrelationIdMiddleware, logger
@@ -84,6 +85,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 # --- 路由掛載 ---
 app.include_router(router, prefix="/api/v1")
+app.include_router(health_router)  # /health 不掛版本前綴
 
 # --- 靜態視覺化網頁掛載 ---
 static_dir = os.path.join(os.path.dirname(__file__), "static")

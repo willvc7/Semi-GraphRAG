@@ -17,3 +17,10 @@ services:
     # 設定錯誤（如 Ollama 未啟動、金鑰無效）時啟動會直接退出；
     # always 會無限重啟洗版，改為失敗最多重試 3 次
     restart: on-failure:3
+    healthcheck:
+      # 映像檔（python slim）沒有 curl；只有索引未初始化時 /health 才回 503
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8888/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s

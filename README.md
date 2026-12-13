@@ -165,7 +165,8 @@ curl -X POST http://localhost:8888/api/v1/search \
 | 方法 | 路徑 | 權杖 | 說明 |
 |---|---|---|---|
 | `POST` | `/api/v1/search` | | 圖譜 RAG 問答，回傳答案與已驗證來源（請求欄位見下表） |
-| `GET` | `/api/v1/graph/export` | | 匯出合併後的圖譜節點與關係；`mode=full`（預設）或 `core`，`top_companies` 控制核心視圖的公司數 |
+| `GET` | `/api/v1/graph/export` | | 匯出合併後的圖譜節點與關係；`mode=full`（預設）或 `core`，`top_companies` 控制核心視圖的公司數；回應的 `warnings` 標明內容是否不完整（動態圖讀不到、關係方向無法還原） |
+| `GET` | `/health` | | 服務狀態：索引、語料、嵌入服務。索引未初始化回 503，其他問題回 200 與 `degraded` |
 | `GET` | `/api/v1/entities` | | 列出圖譜實體 |
 | `POST` | `/api/v1/entities/edit` | ✅ | 編輯或重新命名實體（只開放名稱、類型、描述；類型須在 schema 內或維持原類型） |
 | `POST` | `/api/v1/entities/merge` | ✅ | 合併重複實體 |

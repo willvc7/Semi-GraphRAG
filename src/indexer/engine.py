@@ -49,6 +49,10 @@ class GraphIndexer:
         
         logger.info(f"GraphIndexer singleton instance created (Provider: {settings.llm.provider.lower()})")
 
+    @property
+    def is_ready(self) -> bool:
+        return self._initialized
+
     async def close(self):
         """伺服器關閉時呼叫 LightRAG 官方的 finalize_storages()。
 
