@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.api.entities import router as entities_router
@@ -31,7 +33,8 @@ async def search_graph(
 @router.get("/graph/export")
 async def export_graph(
     graph_service: GraphService = Depends(),
-    mode: str = Query(default="full"),
+    # 舊版是 str：傳錯值（mode=bogus）也回 200 + 完整圖，Swagger 也看不出合法值
+    mode: Literal["full", "core"] = Query(default="full"),
     top_companies: int = Query(default=30, ge=1, le=500),
 ):
     """匯出知識圖譜；mode=core 回傳分類 + 度數前 K 公司的核心子圖，mode=full 回傳完整圖。"""

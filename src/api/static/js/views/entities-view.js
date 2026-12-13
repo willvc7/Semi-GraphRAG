@@ -138,11 +138,29 @@ export function initEntitiesView(tabRegistry) {
     // 6. 編輯與重新命名 (POST /api/v1/entities/edit)
     // ==========================================
 
+    // 與 src/indexer/schema.py 的 ENTITY_TYPES 一致；後端會再驗證一次，這裡只是避免自由輸入打出 schema 外的類型
+    const SCHEMA_ENTITY_TYPES = ['company', 'technology', 'product', 'event', 'location'];
+
+    function fillTypeOptions(currentType) {
+        editTypeInput.innerHTML = '';
+        const types = [...SCHEMA_ENTITY_TYPES];
+        // UNKNOWN 或舊版類型：保留為選項，只改描述時可以原樣送回（後端允許「維持原類型」）
+        const legacy = currentType && !types.includes(currentType.toLowerCase()) ? currentType : null;
+        if (legacy) types.unshift(legacy);
+        types.forEach(t => {
+            const option = document.createElement('option');
+            option.value = t;
+            option.textContent = t === legacy ? `${t}（目前類型，不在 schema 內）` : t;
+            editTypeInput.appendChild(option);
+        });
+        editTypeInput.value = legacy || (currentType || '').toLowerCase() || SCHEMA_ENTITY_TYPES[0];
+    }
+
     function openEditDrawer(ent) {
         originalEntityName = ent.name;
 
         editNameInput.value = ent.name;
-        editTypeInput.value = ent.type;
+        fillTypeOptions(ent.type);
         editDescTextarea.value = ent.description || '';
 
         editDrawer.classList.remove('-translate-x-full');
