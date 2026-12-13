@@ -2,6 +2,7 @@
 
 **半導體供應鏈因果知識圖譜 RAG 系統**：從新聞中抽取企業、技術與事件之間的因果關係，建成知識圖譜，並提供**每個答案都附可驗證來源**的問答服務。
 
+[![CI](https://github.com/willvc7/Semi-GraphRAG/actions/workflows/ci.yml/badge.svg)](https://github.com/willvc7/Semi-GraphRAG/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
@@ -117,7 +118,7 @@ docker compose up --build
 uv run pytest
 ```
 
-測試只涵蓋不需要 LLM 的純邏輯（引用驗證、共現過濾、CSV 日期解析、關係方向、擷取工作等），不需要 Gemini API key、Ollama 或 `data/` 下的語料。CI 設定在 `.github/workflows/ci.yml`，於 Python 3.11 與 3.13 執行編譯檢查與測試。
+測試只涵蓋不需要 LLM 的純邏輯（引用驗證、共現過濾、CSV 日期解析、關係方向、擷取工作等），不需要 Gemini API key、Ollama 或 `data/` 下的語料。另有一組 LightRAG 契約測試（`tests/test_lightrag_contract.py`），以假的 LLM 與虛構新聞跑完整擷取流程，檢查本專案依賴的 LightRAG 內部行為在升級後是否仍成立。CI 設定在 `.github/workflows/ci.yml`，於 Python 3.11 與 3.13 執行編譯檢查與測試，並建置 Docker 映像檔、檢查服務與 LLM／嵌入模組能否匯入。
 
 ### 第一次使用：匯入範例資料
 
@@ -229,7 +230,7 @@ docs/             技術文件
 - 自動化測試只涵蓋不需要 LLM 的邏輯；LLM 抽取與回答品質仍靠 `graph_audit` 與人工檢查
 - 引用驗證只確認引用的 URL 存在於語料，不檢查該句內容是否真的由那篇新聞支持（語意支撐驗證尚未實作）
 - 動態圖譜品質取決於 LLM 抽取結果：實體重複與類型錯誤由抽取後的正規化處理（`src.tasks.normalize_graph`），品質以 `src.tasks.graph_audit` 量測；關係判斷錯誤仍需透過管理介面人工修正
-- 約 24% 的實體沒有任何關係（孤立節點；2026-12-10 量測為 1844 個中 439 個），主因是 schema 未涵蓋「採用／屬於」類關係；媒體、股市指數等非實體由 `data/ontology/non_entities.json` 自動移除，其餘在全圖預設隱藏。成因分析、取捨與優化方向見 [docs/graph-audit/isolated-nodes.md](docs/graph-audit/isolated-nodes.md)
+- 約四分之一的實體沒有任何關係（孤立節點），主因是 schema 未涵蓋「採用／屬於」類關係（在作者本機語料量測：1844 個中 439 個；該語料未隨 repo 提供）；媒體、股市指數等非實體由 `data/ontology/non_entities.json` 自動移除，其餘在全圖預設隱藏。成因分析、取捨與優化方向見 [docs/graph-audit/isolated-nodes.md](docs/graph-audit/isolated-nodes.md)
 - `GET /api/v1/entities` 一次回傳全部實體（約 1800 筆、1 MB），尚未分頁
 - `/api/v1/search` 沒有內建限流；圖譜匯出每次重讀 GraphML，尚未快取
 - 規劃加入事件影響傳播分析（例如：某供應商斷供時，下游受影響的企業）
