@@ -20,7 +20,9 @@ class RagConfig(BaseModel):
     overlap: int = 20
     top_k: int = 20
     chunk_top_k: int = 21
-    cosine_threshold: float = 0.5
+    # 傳給 LightRAG 的 cosine_better_than_threshold（向量檢索的相似度下限）。
+    # 注意不是 LightRAG 的 `cosine_threshold` 欄位：那個欄位型別是 int，傳小數會被當成無效值丟棄。
+    cosine_threshold: float = 0.2
     max_entity_tokens: int = 6000
     max_relation_tokens: int = 8000
     max_total_tokens: int = 30000
@@ -32,7 +34,9 @@ class LLMConfig(BaseModel):
     host: str
     model: str
     max_async: int = 1  # LLM 並發上限（LightRAG 以 llm_model_max_async 控制，Gemini/Ollama 皆適用）
-    timeout_seconds: int = 3000
+    # LightRAG default_llm_timeout：單次 LLM 呼叫逾時；worker 上限是它的 2 倍。
+    # max_async=1 時一個卡住的呼叫會擋住整條擷取，不宜設太長。
+    timeout_seconds: int = 600
     num_ctx: int = 8192
     temperature: float = 0
 
@@ -102,16 +106,11 @@ class Settings(BaseSettings):
         _apply_host_env_overrides(yaml_data)
         _warn_unknown_keys(yaml_data, cls)
         return cls(**yaml_data)
-    
-    def model_post_init(self, __context):
-        os.environ["LLM_TIMEOUT"] = str(self.llm.timeout_seconds)
-        os.environ["CHUNK_TOP_K"] = str(self.llm.rag.chunk_top_k)
-        os.environ["COSINE_THRESHOLD"] = str(self.llm.rag.cosine_threshold)
-        os.environ["MAX_ENTITY_TOKENS"] = str(self.llm.rag.max_entity_tokens)
-        os.environ["MAX_RELATION_TOKENS"] = str(self.llm.rag.max_relation_tokens)
-        os.environ["MAX_TOTAL_TOKENS"] = str(self.llm.rag.max_total_tokens)
-        os.environ["NUM_CTX"] = str(self.llm.num_ctx)
-        os.environ["WORKING_DIR"] = str(self.working_dir)
+
+    # 舊版在這裡把 LLM_TIMEOUT、COSINE_THRESHOLD 等值寫進 os.environ，但 LightRAG 的 dataclass
+    # 欄位與 QueryParam 預設值都在 import lightrag 時就讀定，而 lightrag 一律比 settings 先 import，
+    # 寫入永遠來不及生效（實測 timeout 停在 180 秒、門檻停在 0.2）。這些值現在由
+    # factory.create_lightrag_instance 與 GraphIndexer.query 明確傳入，不再經過環境變數。
 
 settings = Settings.load()
 
