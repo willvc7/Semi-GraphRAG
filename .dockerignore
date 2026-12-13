@@ -10,3 +10,4 @@ data/admin_overrides.json
 data/index_output
 data/processed
 data/uploads
+node_modules
