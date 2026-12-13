@@ -1,8 +1,19 @@
 import hashlib
 import json
+import os
 from datetime import datetime
 from src.query.duckdb_impl import DuckDBRepository
 from src.utils.logger import logger
+
+# 完整本體由使用者自備（gitignore）；repo 只附一份示範用的小型範例
+FULL_ONTOLOGY_PATH = "data/ontology/static_ontology.json"
+SAMPLE_ONTOLOGY_PATH = "data/ontology/static_ontology.sample.json"
+
+
+def resolve_ontology_path() -> str:
+    """有完整本體就用它，否則退回 repo 附的範例。"""
+    return FULL_ONTOLOGY_PATH if os.path.exists(FULL_ONTOLOGY_PATH) else SAMPLE_ONTOLOGY_PATH
+
 
 class OntologyLoader:
     def __init__(self, json_path: str):
@@ -156,5 +167,5 @@ class OntologyLoader:
             raise
 
 if __name__ == "__main__":
-    loader = OntologyLoader("data/ontology/static_ontology.json")
+    loader = OntologyLoader(resolve_ontology_path())
     loader.load_and_transform()

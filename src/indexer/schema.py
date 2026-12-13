@@ -3,7 +3,7 @@
 抽取提示詞、抽取後正規化（normalizer）、圖譜稽核（graph_audit）與圖譜匯出都從這裡取值，
 修改類型或關係時只需要改這個檔案（以及 extraction_prompt.py 的範例）。
 
-設計取捨（詳見 docs 與 AGENTS.md）：
+設計取捨：
 - 實體類型比最初的 company/technology/event 多出 product 與 location：
   材料（WF₆、氦氣）、設備（EUV 機台）、晶圓廠所在地都是供應鏈風險分析的核心資訊，
   舊 schema 沒有位置放，會被硬塞進錯的類型或直接丟失。
