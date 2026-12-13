@@ -5,7 +5,19 @@
 import { api } from '../core/api-client.js';
 import { store } from '../core/store.js';
 import { PANEL_WIDTHS } from '../config.js';
-import { escapeHtml } from '../core/ui-utils.js';
+import { escapeHtml, toast } from '../core/ui-utils.js';
+
+// 後端匯出回應的 warnings 代碼（graph_service.py）：圖仍可看，但內容不完整
+const EXPORT_WARNINGS = {
+    dynamic_graph_unavailable: '新聞抽取的動態圖譜暫時讀不到，目前只顯示產業本體，請稍後重新整理',
+    relation_direction_unavailable: '無法還原關係方向，本次圖譜的動態關係不含方向',
+};
+
+function notifyExportWarnings(graphData) {
+    for (const code of graphData.warnings || []) {
+        toast(EXPORT_WARNINGS[code] || `圖譜資料不完整（${code}）`, 'error', 8000);
+    }
+}
 
 let myGraph = null;
 let isAutoRotating = true;
@@ -215,6 +227,7 @@ export const GraphController = {
                 return null;
             }
             store.graphData = graphData;
+            notifyExportWarnings(graphData);
             this._onConnected?.();
             return graphData;
         } catch (err) {
@@ -378,6 +391,7 @@ export const GraphController = {
             throw new Error("API 未回傳節點資料");
         }
         store.graphData = graphData;
+        notifyExportWarnings(graphData);
         if (myGraph) {
             highlightNodeIds.clear();
             highlightNeighborNodeIds.clear();

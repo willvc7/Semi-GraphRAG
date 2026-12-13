@@ -11,6 +11,14 @@ from src.indexer.schema import LEGACY_TYPE_MAP, relation_type_of, relation_types
 DYNAMIC_GRAPH_PATH = os.getenv("DYNAMIC_GRAPH_PATH", "data/index_output/lightrag_workspace/graph_chunk_entity_relation.graphml")
 WORKSPACE_DIR = os.path.dirname(DYNAMIC_GRAPH_PATH)
 
+# 擷取中的 LightRAG 會直接覆寫 GraphML（非原子寫入），匯出剛好撞上時讀到半個檔案，稍等重讀即可
+GRAPHML_READ_ATTEMPTS = 3
+GRAPHML_RETRY_DELAY = 0.5
+
+# 匯出回應 warnings 欄位的代碼：圖仍可用，但內容不完整，前端據此提示使用者
+WARNING_DYNAMIC_GRAPH_UNAVAILABLE = "dynamic_graph_unavailable"
+WARNING_DIRECTION_UNAVAILABLE = "relation_direction_unavailable"
+
 def normalize_id(raw_id: Any) -> str:
     if raw_id is None:
         return ""
@@ -27,6 +35,17 @@ def _sync_read_graphml() -> Optional[nx.Graph]:
     if os.path.exists(DYNAMIC_GRAPH_PATH):
         return nx.read_graphml(DYNAMIC_GRAPH_PATH)
     return None
+
+
+async def _read_graphml_with_retry() -> Optional[nx.Graph]:
+    for attempt in range(1, GRAPHML_READ_ATTEMPTS + 1):
+        try:
+            return await asyncio.to_thread(_sync_read_graphml)
+        except Exception as e:
+            logger.warning(f"讀取 GraphML 失敗（{attempt}/{GRAPHML_READ_ATTEMPTS}）：{e}")
+            if attempt == GRAPHML_READ_ATTEMPTS:
+                raise
+            await asyncio.sleep(GRAPHML_RETRY_DELAY)
 
 class GraphService:
     def __init__(self):
@@ -92,7 +111,13 @@ class GraphService:
                 if ent_name:
                     name_to_id_map[ent_name] = ent_id
             
-            G = await asyncio.to_thread(_sync_read_graphml)
+            warnings: List[str] = []
+            try:
+                G = await _read_graphml_with_retry()
+            except Exception:
+                logger.error("GraphML 無法讀取，本次只匯出靜態本體", exc_info=True)
+                warnings.append(WARNING_DYNAMIC_GRAPH_UNAVAILABLE)
+                G = None
             
             if G is not None:
                 merged_count = 0
@@ -128,6 +153,10 @@ class GraphService:
                 except Exception:
                     logger.warning("無法還原關係方向，本次匯出的動態關係一律視為無方向", exc_info=True)
                     direction_index = DirectionIndex(votes={})
+
+                # 抽取快取遺失時不會拋例外，只是一筆方向都查不到，同樣要讓使用者知道
+                if G.number_of_edges() and not direction_index.votes:
+                    warnings.append(WARNING_DIRECTION_UNAVAILABLE)
 
                 def to_db_id(name: str) -> str:
                     # 將連線的兩端轉換成 DB 標準 ID (如將 '世界先進' 轉為 '5347.TW')
@@ -179,9 +208,9 @@ class GraphService:
             if mode == "core":
                 core_nodes, core_links = self._build_core_subgraph(final_nodes, links, top_companies)
                 logger.info(f"Core subgraph: {len(core_nodes)} nodes, {len(core_links)} links")
-                return {"nodes": core_nodes, "links": core_links, "mode": "core"}
+                return {"nodes": core_nodes, "links": core_links, "mode": "core", "warnings": warnings}
 
-            return {"nodes": final_nodes, "links": links, "mode": "full"}
+            return {"nodes": final_nodes, "links": links, "mode": "full", "warnings": warnings}
             
         except Exception as e:
             logger.error("Failed to export hybrid graph", exc_info=True)
