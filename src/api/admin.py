@@ -14,13 +14,10 @@ from pydantic import BaseModel
 from src.api.security import require_admin
 from src.config.overrides import AdminOverrides, apply_overrides_to_settings
 from src.config.settings import settings
-from src.ingestion.ontology_loader import OntologyLoader
+from src.ingestion.ontology_loader import OntologyLoader, resolve_ontology_path
 from src.utils.logger import logger
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
-
-ONTOLOGY_PATH = "data/ontology/static_ontology.json"
-
 
 class AdminConfigUpdate(BaseModel):
     enabled_rss_feeds: Optional[List[str]] = None
@@ -160,9 +157,9 @@ def update_admin_config(request: AdminConfigUpdate):
 
 @router.post("/ontology/reload", dependencies=[Depends(require_admin)])
 def reload_ontology():
-    """重新載入 static_ontology.json 至 DuckDB（INSERT OR IGNORE，冪等）。"""
+    """重新載入產業本體至 DuckDB（INSERT OR IGNORE，冪等）。"""
     try:
-        loader = OntologyLoader(ONTOLOGY_PATH)
+        loader = OntologyLoader(resolve_ontology_path())
         loader.load_and_transform()
         # 本體公司名稱即 seed 實體：重載後立即重算，下一次擷取就會用到
         apply_overrides_to_settings(settings)

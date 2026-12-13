@@ -3,8 +3,8 @@
 .vscode
 .idea
 .staging
-doc_temp
 logs
+data/admin_overrides.json
 .env
 **/__pycache__
 data/index_output

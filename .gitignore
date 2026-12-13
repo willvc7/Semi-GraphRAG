@@ -38,11 +38,8 @@ data/admin_overrides.json
 # --- User-uploaded CSV files ---
 data/uploads/
 
-# --- User-provided source data (not redistributed; provide your own) ---
-1.csv
+# --- Full industry ontology (bring your own; the repo ships static_ontology.sample.json) ---
+data/ontology/static_ontology.json
 
-# --- Staging area for scratch / backup files ---
+# --- Workspace backups written by `reindex_workspace --fresh` ---
 .staging/
-# --- Local-only notes (not published) ---
-AGENTS.md
-docs/research-report.md
