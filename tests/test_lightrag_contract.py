@@ -77,9 +77,10 @@ class _CharTokenizer:
 
 
 @pytest.fixture
-async def indexed(monkeypatch, tmp_path):
+async def indexed(request, monkeypatch, tmp_path):
     """把三篇新聞送進真正的 LightRAG，只有 LLM、嵌入與分詞器是假的。"""
     system_prompts = []
+    ollama = {"up": True}
 
     async def fake_llm(prompt, system_prompt=None, history_messages=None, **kwargs):
         system_prompts.append(system_prompt)
@@ -91,6 +92,8 @@ async def indexed(monkeypatch, tmp_path):
         return DONE
 
     async def fake_embed(texts, **kwargs):
+        if not ollama["up"]:
+            raise ConnectionError("Failed to connect to Ollama")
         return np.ones((len(texts), settings.llm.embedding.dim))
 
     embedding = EmbeddingFunc(embedding_dim=settings.llm.embedding.dim, max_token_size=8192, func=fake_embed)
@@ -111,6 +114,9 @@ async def indexed(monkeypatch, tmp_path):
         )
         for i, text in enumerate(ARTICLES)
     ]
+    # 測試可用 parametrize(indirect=True) 讓嵌入服務在擷取時離線
+    ollama["up"] = getattr(request, "param", True)
+    indexer.ollama = ollama
     await indexer.ingest_documents(documents)
     yield indexer, documents, system_prompts, tmp_path
 
@@ -163,3 +169,17 @@ async def test_resubmitted_documents_leave_purgeable_dup_markers(indexed):
     assert await indexer.purge_duplicate_markers() == len(ARTICLES)
     assert await _count(indexer, DocStatus.FAILED) == 0
     assert await _count(indexer, DocStatus.PROCESSED) == len(ARTICLES)
+
+@pytest.mark.parametrize("indexed", [False], indirect=True)
+async def test_failed_documents_are_reported_and_retried(indexed):
+    indexer, _documents, _prompts, _workspace = indexed
+
+    # ainsert 沒有拋例外（fixture 走得到這裡），失敗只記在 doc_status
+    errors = await indexer.unindexed_errors()
+    assert len(errors) == len(ARTICLES)
+    assert all("Ollama" in error for error in errors)
+
+    indexer.ollama["up"] = True
+    await indexer.resume_stuck_docs()
+
+    assert await indexer.unindexed_errors() == []

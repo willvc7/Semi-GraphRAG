@@ -1,6 +1,6 @@
 import asyncio
 from typing import List, Optional
-from src.utils.errors import public_failure_reason
+from src.utils.errors import classify_service_failure, public_failure_reason
 from src.utils.logger import logger
 from src.ingestion.scrapers.rss_scraper import RssScraper
 from src.ingestion.scrapers.csv_scraper import CsvScraper
@@ -21,6 +21,17 @@ async def _report_progress(job_id: Optional[str], **kwargs) -> None:
         await job_service.update_progress(job_id, **kwargs)
     except Exception:
         logger.warning("Failed to report job progress (job_id={})", job_id)
+
+async def _job_result(parsed: int, valid: int, resumed: int) -> dict:
+    """依文件實際的索引狀態決定成敗。"""
+    result = {"status": "success", "parsed": parsed, "valid": valid, "resumed": resumed}
+    errors = await indexer_instance.unindexed_errors()
+    if errors:
+        # reason 會公開回傳，只放認得出來的原因，原始錯誤字串留在日誌
+        cause = next(filter(None, map(classify_service_failure, errors)), "詳細原因請查看伺服器日誌。")
+        result.update(status="error", reason=f"{len(errors)} 篇文件索引失敗，下次擷取時會自動重試。{cause}")
+        logger.error(f"{len(errors)} document(s) not indexed after ingestion")
+    return result
 
 async def _run_pipeline_locked(
     feed_urls: List[str],
@@ -56,7 +67,7 @@ async def _run_pipeline_locked(
         # 即使沒有新文件，仍嘗試續傳先前因中斷而卡住的 LightRAG 文件
         resumed = await indexer_instance.resume_stuck_docs()
         await _report_progress(job_id, parsed=0, valid=0, resumed=resumed)
-        return {"status": "success", "parsed": 0, "valid": 0, "resumed": resumed}
+        return await _job_result(0, 0, resumed)
 
     # Transform（純過濾，不寫任何 checkpoint 狀態）
     await _report_progress(job_id, stage="etl_filtering", parsed=len(raw_docs))
@@ -90,7 +101,7 @@ async def _run_pipeline_locked(
             logger.warning("Graph normalization failed; ingestion result is unaffected", exc_info=True)
 
     await _report_progress(job_id, stage="done", parsed=len(raw_docs), valid=submitted, resumed=resumed)
-    return {"status": "success", "parsed": len(raw_docs), "valid": submitted, "resumed": resumed}
+    return await _job_result(len(raw_docs), submitted, resumed)
 
 async def run_ingestion_pipeline(
     csv_files: Optional[List[str]] = None,

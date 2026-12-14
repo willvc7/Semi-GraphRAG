@@ -1,0 +1,7 @@
+{"id": "S01", "answerable": true, "category": "single", "question": "台積電的先進製程依賴哪一家公司供應的 EUV 微影設備？", "expected": "艾司摩爾", "sources": ["https://example.com/sample-news/1"]}
+{"id": "S02", "answerable": true, "category": "single", "question": "聯發科的手機晶片委由哪一家公司代工生產？", "expected": "台積電", "sources": ["https://example.com/sample-news/2"]}
+{"id": "S03", "answerable": true, "category": "single", "question": "AI 伺服器需求帶動哪些公司擴大記憶體相關產能？", "expected": "SK海力士、三星電子、美光", "sources": ["https://example.com/sample-news/3"]}
+{"id": "S04", "answerable": true, "category": "single", "question": "環球晶供應矽晶圓給哪些晶圓代工廠？", "expected": "台積電、聯電", "sources": ["https://example.com/sample-news/4"]}
+{"id": "S05", "answerable": true, "category": "single", "question": "哪些業者專注於成熟製程？", "expected": "聯電、世界先進、力積電", "sources": ["https://example.com/sample-news/5"]}
+{"id": "SU01", "answerable": false, "category": "out_of_corpus", "question": "艾司摩爾今年第一季的營收是多少？", "expected": "語料未涵蓋：應拒答或明說查不到", "sources": []}
+{"id": "SU02", "answerable": false, "category": "out_of_corpus", "question": "聯發科手機晶片的全球市占率是多少？", "expected": "語料未涵蓋：應拒答或明說查不到", "sources": []}

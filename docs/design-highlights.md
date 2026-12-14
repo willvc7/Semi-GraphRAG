@@ -2,7 +2,7 @@
 
 本文件整理專案中值得說明的設計決策：每項都寫明「解決什麼問題、怎麼做、為什麼這樣做」，並附上程式位置與實測數據。審查或修改專案時持續更新。
 
-最後更新：2026-12-10
+最後更新：2026-12-15
 
 > **關於文中的數字**：圖譜數據會隨語料成長而改變，每個數字都標註量測日期與當時的資料規模。
 > 重新量測：`uv run python -m src.tasks.graph_audit`（唯讀，不呼叫 LLM）；關係方向統計與 `/graph/export` 使用相同邏輯。
@@ -110,6 +110,8 @@
 - 每次觸發擷取都會跑續傳，即使沒有新文件也會把 pending、failed、processing 的文件重新排隊（`resume_stuck_docs`）。Gemini free tier 撞到 429 後，隔天再觸發一次即可續跑。
 - LightRAG 1.4.16 每次收到重複內容都會新增一筆 `dup-*` failed 紀錄，id 每次不同、會無限累積，讓「還有失敗文件」的判斷失真。專案會主動清除這些紀錄（`purge_duplicate_markers`）。
 
+- **任務成敗以文件狀態為準**：LightRAG 的 `ainsert` 與續跑在單篇失敗時不拋例外，只記在 doc_status。擷取結束時再查一次（`unindexed_errors`），有未索引的文件就把任務標為 failed 並附可公開的原因。2026-12-15 在全新副本實測發現：Ollama 沒開時 5 篇全部失敗，任務卻回報成功。代價是若有一直失敗的舊文件，之後每次任務都會標 failed。
+
 ### 9. 嵌入模型綁定 workspace
 
 - [factory.py](../src/indexer/factory.py) 把建立時的嵌入模型（provider、model、維度）記在 `embedding_meta.json`，設定不符就拒絕啟動。
@@ -175,7 +177,7 @@
 - **請求追蹤**：每行日誌都帶 correlation ID；背景擷取沿用觸發請求的 ID，可以從一次 API 呼叫追到整個擷取流程。
 - **錯誤訊息指向真正的原因**（[search_service.py](../src/services/search_service.py)、[errors.py](../src/utils/errors.py)）：LightRAG 的 `aquery` 會吞掉例外、只回傳 None，所以舊版不論什麼錯都說「LLM 過載或配額用盡」，連本機 Ollama 嵌入服務沒開也是這句，會讓人查錯方向。現在改呼叫 `aquery_llm` 取得原始錯誤，分成 Ollama 連不上、配額用盡（429）、過載（503）、模型名稱錯誤（404）四種提示。背景擷取的失敗原因也用同一套分類。
 - **設定值必須真的傳到程式裡**（[factory.py](../src/indexer/factory.py)）：舊版把 `timeout_seconds`、`cosine_threshold` 寫進 `os.environ`，但 LightRAG 的 dataclass 預設值在 import 時就讀定，而 lightrag 一律比 settings 先載入，所以設定檔寫 3000 秒，實際一直是 180 秒（日誌 `Timeouts: Func: 180s`；2026-12-08 有 chunk 因此逾時失敗），門檻寫 0.5 實際是 0.2。現在全部從建構子明確傳入並以測試鎖住，環境變數匯出整段刪除。修正時把 timeout 改為 600（3000 秒在 `max_async=1` 下會讓一個卡住的呼叫擋住整條擷取 100 分鐘），門檻維持實際生效過的 0.2，避免修 bug 順便改變檢索行為。
-- **測試不依賴外部服務**（[tests/](../tests/)）：167 個測試（2026-12-13，含 TestClient 路由測試：權杖 401/403、請求驗證、實體編輯 schema 限制、上傳檢查）不需要 LLM、Ollama 或語料，CI 不需要 API key。其中 LightRAG 契約測試用假的 LLM 跑完整擷取流程，鎖住本專案依賴、但 LightRAG 未承諾的內部行為（提示詞覆寫、抽取快取格式、重複送件紀錄），升級時先在測試壞掉。重點放在最容易靜默出錯、過去只靠註解保證的邏輯：引用驗證的每一種拒絕情況、錯誤分類（例如 `1503 ms` 不可被當成 503）、共現過濾的誤判規則、commit 必須早於續傳、查詢失敗只清 `query`/`keywords` 快取、管理覆寫的 `null` 與 `[]` 語意。新增測試時用「換回舊版程式，測試必須失敗」反向確認測試真的抓得到問題（實測：擷取工作清除與排隊狀態的舊版程式各有 1 個測試失敗；把 commit 移到續傳之後，順序測試失敗）。
+- **測試不依賴外部服務**（[tests/](../tests/)）：170 個測試（2026-12-15，含 TestClient 路由測試：權杖 401/403、請求驗證、實體編輯 schema 限制、上傳檢查）不需要 LLM、Ollama 或語料，CI 不需要 API key。其中 LightRAG 契約測試用假的 LLM 跑完整擷取流程，鎖住本專案依賴、但 LightRAG 未承諾的內部行為（提示詞覆寫、抽取快取格式、重複送件紀錄），升級時先在測試壞掉。重點放在最容易靜默出錯、過去只靠註解保證的邏輯：引用驗證的每一種拒絕情況、錯誤分類（例如 `1503 ms` 不可被當成 503）、共現過濾的誤判規則、commit 必須早於續傳、查詢失敗只清 `query`/`keywords` 快取、管理覆寫的 `null` 與 `[]` 語意。新增測試時用「換回舊版程式，測試必須失敗」反向確認測試真的抓得到問題（實測：擷取工作清除與排隊狀態的舊版程式各有 1 個測試失敗；把 commit 移到續傳之後，順序測試失敗）。
 - **配額噪音過濾**（[logger.py](../src/utils/logger.py)）：LightRAG 在配額耗盡時會大量重試並洗版，只過濾這類訊息，其他錯誤照常保留。
 - **設定打錯字會被指出來**（[settings.py](../src/config/settings.py)）：Pydantic 會靜默忽略多餘的鍵。曾經 `settings.yaml` 把 `lightrag:` 拼成 `rightrag:`，因為預設值剛好相同而沒被發現，改了路徑卻不會生效。現在載入時會逐層比對 model，對不存在的鍵發出警告。
 - **資料授權與可重現性分開處理**（[ontology_loader.py](../src/ingestion/ontology_loader.py)）：完整產業本體整理自第三方平台，其條款未授權轉載，所以不進版控；repo 改附一份自行整理、分類自訂的小型範例，載入時有完整檔就用完整檔，否則退回範例。clone 下來的人不必準備資料就能跑起來，也不會散布沒有權利散布的內容。
