@@ -6,7 +6,7 @@ from src.config.settings import settings
 from src.query.doc_repository import DocumentRepository, get_document_repository
 from src.indexer.engine import GraphIndexer, QueryFailedError
 from src.api.models import SearchResponse, SourceItem
-from src.utils.errors import describe_service_failure
+from src.utils.errors import REFUSAL_DETAIL, describe_service_failure
 
 
 # =====================================================================
@@ -243,7 +243,7 @@ class SearchService:
                 if citation_failed:
                     detail += "（其餘嘗試的回答未通過引用驗證）"
                 raise HTTPException(status_code=502, detail=detail)
-            raise HTTPException(status_code=500, detail="無法產生具備有效參考來源的回答，請調整您的問題或稍後再試。")
+            raise HTTPException(status_code=500, detail=f"{REFUSAL_DETAIL}，請調整您的問題或稍後再試。")
         
         # 標籤整理與過濾
         cleaned_answer = re.split(r'###\s*(References|參考|参考)s?', full_answer, flags=re.IGNORECASE)[0].strip()

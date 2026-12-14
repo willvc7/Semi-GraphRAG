@@ -60,8 +60,8 @@ class GraphService:
         from collections import Counter
 
         deg = Counter()
-        for l in links:
-            s, t = l.get("source"), l.get("target")
+        for link in links:
+            s, t = link.get("source"), link.get("target")
             if s is not None:
                 deg[s] += 1
             if t is not None:
@@ -72,11 +72,11 @@ class GraphService:
         companies.sort(key=lambda n: deg.get(n["id"], 0), reverse=True)
         selected = category_ids | {n["id"] for n in companies[:top_companies]}
 
-        core_links = [l for l in links if l.get("source") in selected and l.get("target") in selected]
+        core_links = [link for link in links if link.get("source") in selected and link.get("target") in selected]
         linked_ids = set()
-        for l in core_links:
-            linked_ids.add(l["source"])
-            linked_ids.add(l["target"])
+        for link in core_links:
+            linked_ids.add(link["source"])
+            linked_ids.add(link["target"])
 
         # 分類節點一律保留（供應鏈骨幹，即使暫無連邊）；非分類僅保留在子圖中有邊的節點
         keep_ids = category_ids | linked_ids
@@ -85,7 +85,7 @@ class GraphService:
         if len(keep_ids) < 3:
             all_sorted = sorted(nodes, key=lambda n: deg.get(n["id"], 0), reverse=True)
             fallback = {n["id"] for n in all_sorted[:max(top_companies + 20, 50)]}
-            core_links = [l for l in links if l.get("source") in fallback and l.get("target") in fallback]
+            core_links = [link for link in links if link.get("source") in fallback and link.get("target") in fallback]
             keep_ids = fallback
 
         core_nodes = [n for n in nodes if n["id"] in keep_ids]
@@ -211,6 +211,6 @@ class GraphService:
 
             return {"nodes": final_nodes, "links": links, "mode": "full", "warnings": warnings}
             
-        except Exception as e:
+        except Exception:
             logger.error("Failed to export hybrid graph", exc_info=True)
             raise HTTPException(status_code=500, detail="Graph export failed")

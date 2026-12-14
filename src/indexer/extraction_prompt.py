@@ -25,7 +25,6 @@ from src.indexer.schema import (
     ENTITY_TYPE_DEFINITIONS,
     ENTITY_TYPES,
     RELATION_TYPE_DEFINITIONS,
-    RELATION_TYPES,
 )
 
 # 舊名稱保留給既有 import 使用

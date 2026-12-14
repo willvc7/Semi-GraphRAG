@@ -76,10 +76,10 @@ def force_hijack_loggers():
     target_loggers = list(logging.root.manager.loggerDict.keys()) + ["lightrag", "nano-vectordb"]
     
     for name in set(target_loggers):
-        l = logging.getLogger(name)
-        l.handlers.clear()               # 拆除套件私自安裝的印表機
-        l.addHandler(InterceptHandler()) # 強制安裝我們的攔截器
-        l.propagate = False              # 禁止往上層傳遞避免重複列印
+        lib_logger = logging.getLogger(name)
+        lib_logger.handlers.clear()               # 拆除套件私自安裝的印表機
+        lib_logger.addHandler(InterceptHandler()) # 強制安裝我們的攔截器
+        lib_logger.propagate = False              # 禁止往上層傳遞避免重複列印
 
 # 開機先掃蕩一次
 force_hijack_loggers()

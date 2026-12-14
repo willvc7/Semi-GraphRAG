@@ -116,9 +116,10 @@ docker compose up --build
 
 ```bash
 uv run pytest
+uv run ruff check .
 ```
 
-測試只涵蓋不需要 LLM 的純邏輯（引用驗證、共現過濾、CSV 日期解析、關係方向、擷取工作等），不需要 Gemini API key、Ollama 或 `data/` 下的語料。另有一組 LightRAG 契約測試（`tests/test_lightrag_contract.py`），以假的 LLM 與虛構新聞跑完整擷取流程，檢查本專案依賴的 LightRAG 內部行為在升級後是否仍成立。CI 設定在 `.github/workflows/ci.yml`，於 Python 3.11 與 3.13 執行編譯檢查與測試，並建置 Docker 映像檔、檢查服務與 LLM／嵌入模組能否匯入。
+測試只涵蓋不需要 LLM 的純邏輯（引用驗證、共現過濾、CSV 日期解析、關係方向、擷取工作等），不需要 Gemini API key、Ollama 或 `data/` 下的語料。另有一組 LightRAG 契約測試（`tests/test_lightrag_contract.py`），以假的 LLM 與虛構新聞跑完整擷取流程，檢查本專案依賴的 LightRAG 內部行為在升級後是否仍成立。CI 設定在 `.github/workflows/ci.yml`，於 Python 3.11 與 3.13 執行編譯檢查、ruff（只開錯誤類規則）與測試，並建置 Docker 映像檔、檢查服務與 LLM／嵌入模組能否匯入。
 
 前端沒有建置步驟，執行服務不需要 Node；只有修改 `src/api/static/js/` 時用 ESLint（`eslint:recommended`）檢查，需要 Node 20.19、22.13 或 24 以上，CI 也會執行：
 
