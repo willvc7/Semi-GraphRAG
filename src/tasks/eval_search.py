@@ -20,18 +20,17 @@ from pathlib import Path
 
 from src.utils.logger import logger  # 第一個專案 import：載入 .env
 from fastapi import HTTPException
+from src.utils.errors import REFUSAL_DETAIL
 
 QUESTIONS = Path("eval/questions.jsonl")
 OUTPUT_ROOT = Path(".staging/eval")
-
-# SearchService 在引用驗證失敗時回 500 並帶這句；其他錯誤（502/503、連續例外）是服務問題，不算拒答
-REFUSAL_DETAIL = "無法產生具備有效參考來源的回答"
 
 _SENTENCE = re.compile(r"[^。！？\n]+[。！？]?(?:\s*\[\d+\])*[。！？]?")
 _CITATION = re.compile(r"\[(\d+)\]")
 
 
 def classify_error(status_code: int, detail: str) -> str:
+    """引用驗證失敗（500 + REFUSAL_DETAIL）才算拒答；502/503 與連續例外是服務問題。"""
     return "refused" if status_code == 500 and REFUSAL_DETAIL in str(detail) else "service_error"
 
 
@@ -131,7 +130,7 @@ for (const item of DATA.items) {
     item.answerable ? ["答對", "部分答對", "答錯"] : ["有說明查不到", "編造或答非所問"]));
   item.pairs.forEach((pair, i) => {
     const link = el("a", `[${pair.citation_id}] ${pair.title}`);
-    link.href = pair.url;
+    if (pair.url) link.href = pair.url;
     link.target = "_blank";
     const details = el("details");
     details.append(el("summary", "看新聞內文"), el("div", pair.article, "article"));
@@ -151,13 +150,18 @@ document.getElementById("export").onclick = () => {
 """
 
 
+def _web_url(url: str) -> str:
+    """語料網址來自 CSV／RSS，只讓 http(s) 成為可點的連結（javascript: 之類一律拿掉）。"""
+    return url if url.lower().startswith(("http://", "https://")) else ""
+
+
 def labeling_page(run: str, questions: list[dict], results: dict[str, dict], articles: dict[str, str]) -> str:
     items = []
     for q in questions:
         r = results.get(q["id"])
         if not r or r["status"] != "answered":
             continue
-        pairs = [{**p, "article": articles.get(p["url"], "（語料中找不到內文）")}
+        pairs = [{**p, "url": _web_url(p["url"]), "article": articles.get(p["url"], "（語料中找不到內文）")}
                  for p in citation_pairs(r["answer"], r["sources"])]
         items.append({"id": q["id"], "question": q["question"], "expected": q["expected"],
                       "answerable": q["answerable"], "answer": r["answer"], "pairs": pairs})
@@ -272,6 +276,11 @@ def main() -> None:
 
     if args.report:
         run_dir = Path(args.report)
+        # 只查目錄不夠：指到別的既有目錄會默默寫出全是 0 的結果
+        if not (run_dir / "results.jsonl").is_file():
+            raise SystemExit(f"不是評測結果目錄（找不到 results.jsonl）：{run_dir.resolve()}")
+        if args.labels and not Path(args.labels).is_file():
+            raise SystemExit(f"找不到標註檔：{Path(args.labels).resolve()}")
     else:
         run_dir = Path(args.run_dir) if args.run_dir else OUTPUT_ROOT / datetime.now().strftime("%Y%m%d-%H%M%S")
         run_dir.mkdir(parents=True, exist_ok=True)

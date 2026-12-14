@@ -8,6 +8,9 @@ from typing import Optional
 
 GENERIC_LLM_FAILURE = "LLM 服務暫時無法回應（可能是模型過載、配額用盡或模型名稱無效），請查看伺服器日誌後再試。"
 
+# 引用驗證全部失敗（拒答）的訊息開頭；eval_search 靠它分辨「拒答」與「服務錯誤」，改字兩邊一起生效
+REFUSAL_DETAIL = "無法產生具備有效參考來源的回答"
+
 
 def classify_service_failure(message: str) -> Optional[str]:
     """辨識嵌入 / LLM 服務的已知失敗原因；認不出來時回傳 None。

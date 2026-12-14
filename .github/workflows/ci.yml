@@ -31,6 +31,10 @@ jobs:
       - name: Compile check
         run: uv run python -m compileall -q src
 
+      # 只檢查錯誤類規則（pyproject.toml 的 [tool.ruff]）
+      - name: Lint Python
+        run: uv run ruff check .
+
       # 測試不需要 LLM、Ollama、GEMINI_API_KEY 或 data/ 下的語料
       - name: Run tests
         run: uv run pytest -q

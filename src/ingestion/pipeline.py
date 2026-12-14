@@ -63,7 +63,8 @@ class ETLPipeline:
 
     def _save_seen_urls(self, new_urls: List[str]):
         """將已成功提交的 URL 寫入歷史紀錄"""
-        if not new_urls: return
+        if not new_urls:
+            return
         with _jsonl_write_lock:
             with open(self.history_file, 'a', encoding='utf-8') as f:
                 for url in new_urls:
