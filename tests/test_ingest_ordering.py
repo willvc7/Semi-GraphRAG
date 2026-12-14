@@ -18,7 +18,8 @@ SEEDS = ["台積電", "三星電子"]
 
 
 class FakeIndexer:
-    def __init__(self, ingest_error=None, resume_error=None):
+    def __init__(self, ingest_error=None, resume_error=None, doc_errors=()):
+        self.doc_errors = list(doc_errors)
         self.ingest_error = ingest_error
         self.resume_error = resume_error
         self.events = []
@@ -39,6 +40,9 @@ class FakeIndexer:
 
     async def normalize_graph(self):
         self.events.append("normalize")
+
+    async def unindexed_errors(self):
+        return self.doc_errors
 
 
 @pytest.fixture
@@ -88,3 +92,12 @@ async def test_successful_run_commits_resumes_and_normalizes(env):
     assert result == {"status": "success", "parsed": 1, "valid": 1, "resumed": 0}
     assert indexer.events == ["ingest", "resume", "normalize"]
     assert committed_urls() == ["https://example.com/a"]
+
+async def test_documents_that_fail_to_index_fail_the_job(env):
+    run, committed_urls = env
+    result = await run(FakeIndexer(doc_errors=["Failed to connect to Ollama at C:/secret/path"]))
+    assert result["status"] == "error"
+    assert result["reason"].startswith("1 篇文件索引失敗") and "Ollama" in result["reason"]
+    assert "secret" not in result["reason"]  # reason 會公開，不可帶原始錯誤字串
+    assert (result["parsed"], result["valid"]) == (1, 1)
+    assert committed_urls() == ["https://example.com/a"]  # 已送進 LightRAG，下次續跑

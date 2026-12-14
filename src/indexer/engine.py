@@ -133,6 +133,20 @@ class GraphIndexer:
         docs = await self.rag.doc_status.get_docs_by_statuses(list(DocStatus))
         return {d.file_path for d in docs.values() if getattr(d, "file_path", None)}
 
+    async def unindexed_errors(self) -> list[str]:
+        """沒有索引成功的文件（failed / pending / processing）各自的錯誤訊息；全部成功時為空。
+
+        LightRAG 的 ainsert 與續跑不會因單篇抽取或嵌入失敗而拋例外，只記在 doc_status，
+        呼叫端要自己查，否則全部失敗也會回報成功。
+        """
+        await self.ensure_initialized()
+        from lightrag.base import DocStatus
+
+        docs = await self.rag.doc_status.get_docs_by_statuses(
+            [DocStatus.FAILED, DocStatus.PENDING, DocStatus.PROCESSING]
+        )
+        return [d.error_msg or "" for doc_id, d in docs.items() if not doc_id.startswith("dup-")]
+
     async def resume_stuck_docs(self) -> int:
         """
         續傳處理 LightRAG storage 中卡住的文件（PENDING / FAILED / PROCESSING）。

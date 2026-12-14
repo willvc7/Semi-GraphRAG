@@ -62,6 +62,14 @@ uv run python -m src.tasks.eval_search --questions <你的題組.jsonl>
 
 需要 Gemini API key、Ollama 與已擷取的語料，執行前先停掉服務。
 
+想在剛 clone 的專案上試跑，可以先[匯入範例資料](#第一次使用匯入範例資料)，停掉服務後用附的 7 題範例題組：
+
+```bash
+uv run python -m src.tasks.eval_search --questions eval/sample_questions.jsonl
+```
+
+2026-12-15 在全新副本實測：5 題有答案的全部答出並引用正確的新聞，2 題沒答案的全部拒答。範例資料只有 5 篇虛構新聞，這組題目用來確認流程能跑通，不代表回答品質。
+
 ## 系統架構
 
 ![系統概念圖：供應關係、因果事件鏈與引用驗證](docs/images/graph_hero.png)
@@ -164,7 +172,7 @@ npm run lint
 curl -H "X-Admin-Token: <ADMIN_API_TOKEN>" \
   -F "file=@data/samples/sample_news.csv" http://localhost:8888/api/v1/ingest/upload
 
-# 查詢擷取進度，status 變成 succeeded 即完成
+# 查詢擷取進度：succeeded 即完成；failed 時看 reason（例如 Ollama 未啟動），排除後重新上傳即可續跑
 curl http://localhost:8888/api/v1/ingest/jobs/<job_id>
 
 # 提問

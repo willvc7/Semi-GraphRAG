@@ -1,5 +1,7 @@
 """評測腳本的計分邏輯與題組格式（不呼叫 LLM）。"""
+import csv
 import json
+from pathlib import Path
 
 import pytest
 
@@ -134,6 +136,14 @@ async def test_run_records_each_outcome_and_resumes_only_service_errors(tmp_path
     lines = ev._read_jsonl(tmp_path / "results.jsonl")
     assert [r["id"] for r in lines] == ["A1", "U1", "S1", "S1"]
     assert ev._load_results(tmp_path)["S1"]["status"] == "refused"
+
+
+def test_sample_questions_match_the_sample_news():
+    with open("data/samples/sample_news.csv", encoding="utf-8-sig", newline="") as f:
+        links = {row["link"] for row in csv.DictReader(f)}
+    questions = ev._read_jsonl(Path("eval/sample_questions.jsonl"))
+    assert {url for q in questions for url in q["sources"]} == links
+    assert all(bool(q["sources"]) == q["answerable"] for q in questions)
 
 
 def test_question_set_is_well_formed():
