@@ -1,4 +1,4 @@
-# LightRAG workspace（Settings 的頂層欄位；同時匯出為 WORKING_DIR 環境變數）
+# LightRAG workspace（Settings 的頂層欄位；由 GraphIndexer 直接傳給 LightRAG，不經環境變數）
 working_dir: "data/index_output/lightrag_workspace"
 
 # 爬蟲設定

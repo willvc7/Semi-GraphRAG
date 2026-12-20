@@ -3,11 +3,15 @@
 TestClient 不用 with 區塊，因此不會跑 lifespan（不初始化 LightRAG）；需要 LightRAG 的依賴換成假物件。
 只打會在驗證階段結束、或由假物件處理的請求，不寫入 data/。
 """
+import csv
+
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import src.api.entities as entities_api
 import src.api.security as security
+import src.api.upload as upload_api
 from src.api.main import app
 from src.services.search_service import SearchService, get_search_service
 from tests.test_search_service import URL_A, FakeDocRepo, FakeIndexer, answer
@@ -62,10 +66,24 @@ def test_admin_endpoint_without_configured_token_is_403_outside_development(clie
     assert client.delete("/api/v1/entities/台積電").status_code == 403
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-Admin-Token": "wrong"}], ids=["missing", "wrong"])
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"X-Admin-Token": "wrong"}, {"X-Admin-Token": "密碼".encode("utf-8")}],
+    ids=["missing", "wrong", "non-ascii"],
+)
 def test_admin_endpoint_with_bad_token_is_401(client, monkeypatch, headers):
+    # 非 ASCII 標頭曾讓 compare_digest 丟 TypeError → 500
     monkeypatch.setattr(security, "ADMIN_API_TOKEN", "s3cret")
     assert client.delete("/api/v1/entities/台積電", headers=headers).status_code == 401
+
+
+async def test_non_ascii_admin_token_matches_utf8_header(monkeypatch):
+    monkeypatch.setattr(security, "ADMIN_API_TOKEN", "密碼")
+    # Starlette 以 latin-1 解碼 UTF-8 送來的標頭
+    await security.require_admin("密碼".encode("utf-8").decode("latin-1"))
+    with pytest.raises(HTTPException) as exc:
+        await security.require_admin("密碼x".encode("utf-8").decode("latin-1"))
+    assert exc.value.status_code == 401
 
 
 # --- /entities/edit、/entities/merge ---
@@ -177,3 +195,12 @@ def test_upload_rejects_bad_files(client, dev_mode, filename, content, detail):
     res = client.post("/api/v1/ingest/upload", files={"file": (filename, content, "text/csv")})
     assert res.status_code == 400
     assert detail in res.json()["detail"]
+
+def test_upload_keeps_cells_starting_with_formula_chars(tmp_path, monkeypatch):
+    # 存下的檔案只給 csv_scraper 讀：不可加 ' 前綴，否則會混進送給 LLM 的標題與摘要
+    monkeypatch.setattr(upload_api, "UPLOAD_DIR", str(tmp_path))
+    raw = "title,summary,link,published_at\n-5% 營收,+3 成長,https://example.com/a,2026-01-01\n".encode("utf-8")
+    path = upload_api._validate_and_save_csv("news.csv", raw)
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        row = next(csv.DictReader(f))
+    assert (row["title"], row["summary"]) == ("-5% 營收", "+3 成長")

@@ -80,6 +80,10 @@ async def load_extracted_relations(workspace: str) -> List[RawRelation]:
 
     entries = await asyncio.to_thread(_read_extract_entries, os.path.join(workspace, LLM_CACHE_FILE))
 
+    # 快取被清空或整個 workspace 重建後，舊 key 不會再出現：一併淘汰，長駐的 API 程序才不會無限累積
+    for stale in [k for k in _parsed_entries if k not in entries]:
+        del _parsed_entries[stale]
+
     new_keys = [k for k in entries if k not in _parsed_entries]
     if new_keys:
         # 這些輸出建圖時已解析過一次，格式警告當時已記錄；重新解析時不再重複洗版

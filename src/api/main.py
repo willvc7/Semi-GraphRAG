@@ -1,5 +1,4 @@
 import os
-import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -14,7 +13,12 @@ from src.api.security import ENVIRONMENT
 from src.utils.logger import CorrelationIdMiddleware, logger
 from src.indexer.engine import GraphIndexer
 
-ALLOWED_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:8888").split(",")
+# 逗號後常帶空白（"a, b"）：不 strip 的話 " b" 永遠比對不到 Origin 標頭
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:8888").split(",")
+    if o.strip()
+]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -27,7 +31,9 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.critical(f"Failed to initialize GraphIndexer: {e}", exc_info=True)
         logger.critical("Shutting down due to critical initialization failure.")
-        sys.exit(1) 
+        # 交給 uvicorn 處理：它會記錄 "Application startup failed" 並以非零碼結束；
+        # sys.exit 在 lifespan 裡是 BaseException，會繞過 TestClient 等呼叫端的一般例外處理
+        raise
     
     yield
     

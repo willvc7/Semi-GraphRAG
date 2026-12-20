@@ -19,7 +19,6 @@
 
 import argparse
 import asyncio
-import glob
 import json
 import os
 import shutil
@@ -84,8 +83,12 @@ def backup_and_wipe(workspace: str, keep_extract_cache: bool = True) -> str:
     """
     backup = os.path.join(".staging", f"lightrag_workspace_backup_{datetime.now():%Y%m%d_%H%M%S}")
     shutil.copytree(workspace, backup)
-    for p in glob.glob(os.path.join(workspace, "*")):
-        os.remove(p)
+    # 逐項清空（含 dotfile 與子目錄）；glob("*") 會略過 dotfile，os.remove 遇到目錄會失敗
+    for entry in os.scandir(workspace):
+        if entry.is_dir(follow_symlinks=False):
+            shutil.rmtree(entry.path)
+        else:
+            os.remove(entry.path)
     if keep_extract_cache:
         print("extract cache entries carried over:", _carry_over_extract_cache(backup, workspace))
     return backup
@@ -108,7 +111,7 @@ async def main(argv=None):
         print("語料為空，中止（workspace 未變動）")
         return
 
-    if args.fresh and os.path.isdir(DEFAULT_WS) and glob.glob(os.path.join(DEFAULT_WS, "*")):
+    if args.fresh and os.path.isdir(DEFAULT_WS) and os.listdir(DEFAULT_WS):
         print("workspace backed up to:", backup_and_wipe(DEFAULT_WS, keep_extract_cache=not args.drop_cache))
     elif not args.fresh:
         print("resume mode: workspace kept; only new/pending/failed docs will be processed")

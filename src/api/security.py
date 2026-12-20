@@ -32,5 +32,10 @@ async def require_admin(x_admin_token: Optional[str] = Header(default=None)) -> 
             status_code=403,
             detail="伺服器未設定 ADMIN_API_TOKEN，管理操作已停用。",
         )
-    if not x_admin_token or not secrets.compare_digest(x_admin_token, ADMIN_API_TOKEN):
+    # 比對 bytes：compare_digest 遇到含非 ASCII 的 str 會丟 TypeError（變成 500 而不是 401）。
+    # Starlette 以 latin-1 解碼標頭，encode("latin-1") 可還原用戶端送來的原始位元組；
+    # 權杖本身以 UTF-8 編碼，因此用戶端以 UTF-8 送出的非 ASCII 權杖也能正確比對。
+    if not x_admin_token or not secrets.compare_digest(
+        x_admin_token.encode("latin-1", errors="replace"), ADMIN_API_TOKEN.encode("utf-8")
+    ):
         raise HTTPException(status_code=401, detail="需要有效的管理權杖（X-Admin-Token）。")

@@ -24,7 +24,10 @@ class DuckDBRepository(DataRepository):
         self.close()
 
     def _ensure_db_dir(self):
-        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        # DB_PATH 可能只是檔名（如 g.duckdb）：dirname 為空時 makedirs('') 會丟 FileNotFoundError
+        db_dir = os.path.dirname(self.db_path)
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
 
     def _init_schema(self):
         logger.info("Initializing DuckDB schema")

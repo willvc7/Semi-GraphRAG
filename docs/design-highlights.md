@@ -145,7 +145,8 @@
 
 - [security.py](../src/api/security.py)：
   - 未設定 `APP_ENV` 時視為正式環境：Swagger 隱藏，CORS 只允許白名單。只有明確的 `development` 才全開。
-  - 會修改圖譜或設定、會觸發擷取（大量耗用 LLM 配額）的端點需要 `X-Admin-Token`，以固定時間比較（`secrets.compare_digest`）防時序攻擊。問答 `/search` 與唯讀端點不需權杖，因此對外部署時要在反向代理層限流（見 README）。
+  - 會修改圖譜或設定、會觸發擷取（大量耗用 LLM 配額）的端點需要 `X-Admin-Token`，以固定時間比較（`secrets.compare_digest`）防時序攻擊；比較的是位元組而非字串，否則標頭含非 ASCII 字元時 `compare_digest` 會丟 TypeError，回 500 而不是 401。問答 `/search` 與唯讀端點不需權杖，因此對外部署時要在反向代理層限流（見 README）。
+  - **取捨：讀取端點刻意不驗證**。`/entities`、`/graph/export`、`/ingest/jobs` 會公開實體描述與新聞網址，這對個人或內網部署是預期行為；若要對公網或多個客戶提供服務，需要加讀取端驗證或多租戶隔離，目前不在 MVP 範圍。
   - 非開發環境若忘了設定 token，這些端點一律拒絕，而不是變成任何人都能刪圖譜。
   - 前端遇到 401 會詢問權杖，存在 sessionStorage（關閉分頁即清除），不寫進程式或網址。
 - **錯誤訊息收斂**：例外細節（路徑、SQL）只寫進日誌。可由使用者修正的錯誤（實體不存在、名稱衝突）才回傳原因。
@@ -162,11 +163,13 @@
 
 - DuckDB 查詢全面參數化，並跳脫 LIKE 萬用字元。
 - 上傳 CSV 限制大小與編碼，並驗證必要欄位：欄名去除空白後，**檢查與取值用同一組名稱**，避免檢查通過卻讀不到值。
+- **上傳 CSV 刻意不加 CSV injection 前綴**：舊版在 `=`、`+`、`-`、`@` 開頭的欄位前加 `'`，但存下的檔案只給 `csv_scraper` 讀、不會匯出給試算表開啟，前綴反而混進送給 LLM 的標題與摘要，也寫進引用語料（`-5% 營收` 變成 `'-5% 營收`）。防護要放在「產生給人開啟的 CSV」的那一端，本專案目前沒有這種匯出。
 - 外部傳入的 `X-Correlation-ID` 只接受安全字元，防止以換行偽造日誌行。
 
 ### 15. 前端套件供應鏈
 
 - **固定版本 + SRI**：CDN 上的第三方套件一律寫死版本並加 `integrity`。實測發現不帶版本的 marked 網址回傳的是 v15.0.12，因為 v16 起已經沒有 `marked.min.js`；CDN 會悄悄退回舊版，哪天換了檔案結構頁面就無聲壞掉。
+- **CI 的 GitHub Actions 以 commit SHA 固定**（[ci.yml](../.github/workflows/ci.yml)）：`@v4` 這類標籤可以被移動，上游帳號被入侵時會直接在 CI 裡執行。註解標出對應版本，升級時要一併換 SHA。DOMPurify 也從 3.0.8 升到 3.5.1（3.1.3 之後修掉多個 mXSS 繞過），升級後以前端實際使用的白名單設定重驗消毒結果。
 - **Tailwind 改由同源提供**（[vendor/](../src/api/static/vendor/)）：Play CDN 不回 CORS 標頭，加 SRI 反而會被瀏覽器擋下，所以固定 v3.4.17 放進 repo，並以 `.gitattributes` 關閉換行轉換保持逐位元組一致。順帶讓內網、連不到 CDN 的環境也能載入樣式。
 - **取捨**：沒有引入建置流程（Tailwind CLI、bundler）。代價是 Play CDN 的「不適合正式環境」警告仍在，且 `three` 必須另外載入一份給全域 `THREE` 使用，console 會有「Multiple instances of Three.js」警告；兩者都要改成 ES module 加建置流程才能消除，目前規模不划算。
 

@@ -30,3 +30,11 @@ def test_search_entities_treats_wildcards_literally(db_path):
         assert [e["name"] for e in repo.search_entities("100%_")] == ["100%_材料"]
         # 參數化查詢：引號不會造成 SQL 錯誤或注入
         assert repo.search_entities("x' OR '1'='1") == []
+
+def test_db_path_without_directory(tmp_path, monkeypatch):
+    # DB_PATH 只有檔名時 dirname 為空，不可呼叫 makedirs('')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DB_PATH", "g.duckdb")
+    with DuckDBRepository():
+        pass
+    assert (tmp_path / "g.duckdb").exists()
