@@ -1,4 +1,5 @@
 """維護腳本與長駐快取的邊界情況（不需要 LightRAG 初始化或 LLM）。"""
+import asyncio
 import json
 
 import src.indexer.relation_direction as rd
@@ -36,3 +37,27 @@ async def test_parsed_entries_evicts_keys_gone_from_cache(tmp_path, monkeypatch)
     _write_cache(tmp_path, ["new-1"])
     await rd.load_extracted_relations(str(tmp_path))
     assert set(rd._parsed_entries) == {"new-1"}
+
+
+async def test_concurrent_loads_do_not_evict_each_other(tmp_path, monkeypatch):
+    # 兩次匯出讀到不同的快取內容：後到的一次淘汰舊 key 時，不可讓先到的那次少掉關係
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    _write_cache(a, ["a-1", "a-2"])
+    _write_cache(b, ["b-1"])
+    waiting, release = asyncio.Event(), asyncio.Event()
+
+    async def fake_parse(key, entry):
+        if key == "a-2":
+            waiting.set()
+            await release.wait()
+        return [(key, "x", "PRODUCES")]
+
+    monkeypatch.setattr(rd, "_parsed_entries", {})
+    monkeypatch.setattr(rd, "_parse_entry", fake_parse)
+    first = asyncio.create_task(rd.load_extracted_relations(str(a)))
+    await waiting.wait()  # a-1 已解析、a-2 進行中
+    assert [r[0] for r in await rd.load_extracted_relations(str(b))] == ["b-1"]
+    release.set()
+    assert [r[0] for r in await first] == ["a-1", "a-2"]

@@ -84,7 +84,7 @@ def backup_and_wipe(workspace: str, keep_extract_cache: bool = True) -> str:
     backup = os.path.join(".staging", f"lightrag_workspace_backup_{datetime.now():%Y%m%d_%H%M%S}")
     shutil.copytree(workspace, backup)
     # 逐項清空（含 dotfile 與子目錄）；glob("*") 會略過 dotfile，os.remove 遇到目錄會失敗
-    for entry in os.scandir(workspace):
+    for entry in list(os.scandir(workspace)):  # 先列完再刪，不邊列舉邊刪
         if entry.is_dir(follow_symlinks=False):
             shutil.rmtree(entry.path)
         else:

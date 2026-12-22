@@ -76,15 +76,15 @@ async def _parse_entry(key: str, entry: dict) -> List[RawRelation]:
 
 async def load_extracted_relations(workspace: str) -> List[RawRelation]:
     """解析 workspace 抽取快取中的所有關係（保留 LLM 輸出的原始方向）。"""
+    global _parsed_entries
     import asyncio
 
     entries = await asyncio.to_thread(_read_extract_entries, os.path.join(workspace, LLM_CACHE_FILE))
 
-    # 快取被清空或整個 workspace 重建後，舊 key 不會再出現：一併淘汰，長駐的 API 程序才不會無限累積
-    for stale in [k for k in _parsed_entries if k not in entries]:
-        del _parsed_entries[stale]
-
-    new_keys = [k for k in entries if k not in _parsed_entries]
+    # 只保留快取檔中仍存在的 key：workspace 重建後舊 key 不會再出現，長駐的 API 程序才不會無限累積。
+    # 組成新的 dict 再整個換掉，不就地刪除，同時進行的另一次匯出才不會少掉正在用的關係
+    parsed = {k: _parsed_entries[k] for k in entries if k in _parsed_entries}
+    new_keys = [k for k in entries if k not in parsed]
     if new_keys:
         # 這些輸出建圖時已解析過一次，格式警告當時已記錄；重新解析時不再重複洗版
         lr_logger = logging.getLogger("lightrag")
@@ -93,13 +93,14 @@ async def load_extracted_relations(workspace: str) -> List[RawRelation]:
         try:
             for key in new_keys:
                 try:
-                    _parsed_entries[key] = await _parse_entry(key, entries[key])
+                    parsed[key] = await _parse_entry(key, entries[key])
                 except Exception:
-                    _parsed_entries[key] = []
+                    parsed[key] = []
         finally:
             lr_logger.setLevel(old_level)
 
-    return [rel for key in entries for rel in _parsed_entries.get(key, [])]
+    _parsed_entries = parsed
+    return [rel for key in entries for rel in parsed[key]]
 
 
 class _NameResolver:

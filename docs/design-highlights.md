@@ -169,7 +169,7 @@
 ### 15. 前端套件供應鏈
 
 - **固定版本 + SRI**：CDN 上的第三方套件一律寫死版本並加 `integrity`。實測發現不帶版本的 marked 網址回傳的是 v15.0.12，因為 v16 起已經沒有 `marked.min.js`；CDN 會悄悄退回舊版，哪天換了檔案結構頁面就無聲壞掉。
-- **CI 的 GitHub Actions 以 commit SHA 固定**（[ci.yml](../.github/workflows/ci.yml)）：`@v4` 這類標籤可以被移動，上游帳號被入侵時會直接在 CI 裡執行。註解標出對應版本，升級時要一併換 SHA。DOMPurify 也從 3.0.8 升到 3.5.1（3.1.3 之後修掉多個 mXSS 繞過），升級後以前端實際使用的白名單設定重驗消毒結果。
+- **CI 的 GitHub Actions 以 commit SHA 固定**（[ci.yml](../.github/workflows/ci.yml)）：`@v4` 這類標籤可以被移動，上游帳號被入侵時會直接在 CI 裡執行。註解標出對應版本，升級時要一併換 SHA。DOMPurify 也從 3.0.8 升到 3.5.1（3.1.3、3.2.4、3.3.2 都修過 XSS 繞過；3.5.1 在 OSV 沒有已知漏洞，2026-12-22 查詢），升級後以前端實際使用的白名單設定重驗消毒結果。
 - **Tailwind 改由同源提供**（[vendor/](../src/api/static/vendor/)）：Play CDN 不回 CORS 標頭，加 SRI 反而會被瀏覽器擋下，所以固定 v3.4.17 放進 repo，並以 `.gitattributes` 關閉換行轉換保持逐位元組一致。順帶讓內網、連不到 CDN 的環境也能載入樣式。
 - **取捨**：沒有引入建置流程（Tailwind CLI、bundler）。代價是 Play CDN 的「不適合正式環境」警告仍在，且 `three` 必須另外載入一份給全域 `THREE` 使用，console 會有「Multiple instances of Three.js」警告；兩者都要改成 ES module 加建置流程才能消除，目前規模不划算。
 
@@ -180,7 +180,7 @@
 - **請求追蹤**：每行日誌都帶 correlation ID；背景擷取沿用觸發請求的 ID，可以從一次 API 呼叫追到整個擷取流程。
 - **錯誤訊息指向真正的原因**（[search_service.py](../src/services/search_service.py)、[errors.py](../src/utils/errors.py)）：LightRAG 的 `aquery` 會吞掉例外、只回傳 None，所以舊版不論什麼錯都說「LLM 過載或配額用盡」，連本機 Ollama 嵌入服務沒開也是這句，會讓人查錯方向。現在改呼叫 `aquery_llm` 取得原始錯誤，分成 Ollama 連不上、配額用盡（429）、過載（503）、模型名稱錯誤（404）四種提示。背景擷取的失敗原因也用同一套分類。
 - **設定值必須真的傳到程式裡**（[factory.py](../src/indexer/factory.py)）：舊版把 `timeout_seconds`、`cosine_threshold` 寫進 `os.environ`，但 LightRAG 的 dataclass 預設值在 import 時就讀定，而 lightrag 一律比 settings 先載入，所以設定檔寫 3000 秒，實際一直是 180 秒（日誌 `Timeouts: Func: 180s`；2026-12-08 有 chunk 因此逾時失敗），門檻寫 0.5 實際是 0.2。現在全部從建構子明確傳入並以測試鎖住，環境變數匯出整段刪除。修正時把 timeout 改為 600（3000 秒在 `max_async=1` 下會讓一個卡住的呼叫擋住整條擷取 100 分鐘），門檻維持實際生效過的 0.2，避免修 bug 順便改變檢索行為。
-- **測試不依賴外部服務**（[tests/](../tests/)）：170 個測試（2026-12-15，含 TestClient 路由測試：權杖 401/403、請求驗證、實體編輯 schema 限制、上傳檢查）不需要 LLM、Ollama 或語料，CI 不需要 API key。其中 LightRAG 契約測試用假的 LLM 跑完整擷取流程，鎖住本專案依賴、但 LightRAG 未承諾的內部行為（提示詞覆寫、抽取快取格式、重複送件紀錄），升級時先在測試壞掉。重點放在最容易靜默出錯、過去只靠註解保證的邏輯：引用驗證的每一種拒絕情況、錯誤分類（例如 `1503 ms` 不可被當成 503）、共現過濾的誤判規則、commit 必須早於續傳、查詢失敗只清 `query`/`keywords` 快取、管理覆寫的 `null` 與 `[]` 語意。新增測試時用「換回舊版程式，測試必須失敗」反向確認測試真的抓得到問題（實測：擷取工作清除與排隊狀態的舊版程式各有 1 個測試失敗；把 commit 移到續傳之後，順序測試失敗）。
+- **測試不依賴外部服務**（[tests/](../tests/)）：177 個測試（2026-12-22，含 TestClient 路由測試：權杖 401/403、請求驗證、實體編輯 schema 限制、上傳檢查）不需要 LLM、Ollama 或語料，CI 不需要 API key。其中 LightRAG 契約測試用假的 LLM 跑完整擷取流程，鎖住本專案依賴、但 LightRAG 未承諾的內部行為（提示詞覆寫、抽取快取格式、重複送件紀錄），升級時先在測試壞掉。重點放在最容易靜默出錯、過去只靠註解保證的邏輯：引用驗證的每一種拒絕情況、錯誤分類（例如 `1503 ms` 不可被當成 503）、共現過濾的誤判規則、commit 必須早於續傳、查詢失敗只清 `query`/`keywords` 快取、管理覆寫的 `null` 與 `[]` 語意。新增測試時用「換回舊版程式，測試必須失敗」反向確認測試真的抓得到問題（實測：擷取工作清除與排隊狀態的舊版程式各有 1 個測試失敗；把 commit 移到續傳之後，順序測試失敗）。
 - **配額噪音過濾**（[logger.py](../src/utils/logger.py)）：LightRAG 在配額耗盡時會大量重試並洗版，只過濾這類訊息，其他錯誤照常保留。
 - **設定打錯字會被指出來**（[settings.py](../src/config/settings.py)）：Pydantic 會靜默忽略多餘的鍵。曾經 `settings.yaml` 把 `lightrag:` 拼成 `rightrag:`，因為預設值剛好相同而沒被發現，改了路徑卻不會生效。現在載入時會逐層比對 model，對不存在的鍵發出警告。
 - **資料授權與可重現性分開處理**（[ontology_loader.py](../src/ingestion/ontology_loader.py)）：完整產業本體整理自第三方平台，其條款未授權轉載，所以不進版控；repo 改附一份自行整理、分類自訂的小型範例，載入時有完整檔就用完整檔，否則退回範例。clone 下來的人不必準備資料就能跑起來，也不會散布沒有權利散布的內容。
