@@ -2,7 +2,7 @@
 
 本文件整理專案中值得說明的設計決策：每項都寫明「解決什麼問題、怎麼做、為什麼這樣做」，並附上程式位置與實測數據。審查或修改專案時持續更新。
 
-最後更新：2026-12-15
+最後更新：2026-12-29
 
 > **關於文中的數字**：圖譜數據會隨語料成長而改變，每個數字都標註量測日期與當時的資料規模。
 > 重新量測：`uv run python -m src.tasks.graph_audit`（唯讀，不呼叫 LLM）；關係方向統計與 `/graph/export` 使用相同邏輯。
@@ -35,7 +35,7 @@
 - [cache_manager.py](../src/indexer/cache_manager.py) 只刪除 `query`、`keywords` 兩類、且原始 prompt 與該查詢完全相同的快取。
 - `extract`、`summary` 快取含新聞原文的抽取結果，絕不可因為一次查詢失敗而被清掉，否則重建時要重打 LLM。
 
-### 2-1. 回答長度用提示詞控制，不硬截斷
+### 3. 回答長度用提示詞控制，不硬截斷
 
 - **問題**：前端原本有「字數上限 (Max Tokens)」和「溫度」兩個控制項，但都沒接到後端。直接把字數上限對應到 Gemini 的 `max_output_tokens` 會在句子中間切斷回答，切到 `[n]` 引用或參考段落時，上面的引用驗證會判定失敗並重試，設得越小越容易白白消耗配額。
 - **做法**：改成「回答長度」選項，對應 LightRAG 原生的 `response_type`（`Single Paragraph` / `Bullet Points` / `Multiple Paragraphs`）。它寫進回答提示詞，由 LLM 自己控制篇幅，引用不會被切掉；它也在查詢快取鍵裡，不同長度各自快取。
@@ -46,7 +46,7 @@
 
 ## 二、資料正確性：圖譜要忠於原文
 
-### 3. 還原 LightRAG 遺失的關係方向（實測 34% 的邊方向相反）
+### 4. 還原 LightRAG 遺失的關係方向（實測 34% 的邊方向相反）
 
 - **問題**：LightRAG 1.4 用無向圖存關係，合併邊時還會把兩端依字串大小排序（`operate.py`：`if src_id > tgt_id: swap`）。圖檔中的 source/target 只是字母順序。對「供應鏈因果圖譜」來說，`台積電 SUPPLIES_TO 輝達` 的方向就是資訊本身。
 - **做法**：[relation_direction.py](../src/indexer/relation_direction.py)
@@ -69,7 +69,7 @@
   - 代價是依賴抽取快取。用 `--drop-cache` 重建沒問題（重新抽取會寫回快取），但只刪快取、不重新抽取，就會失去方向。
 - **驗證**（2026-12-09，同一份圖譜）：「X 生產 Y」關係中，修正後來源是公司的案例比修正前多 72 筆，與語意一致。
 
-### 4. 抽取 schema 單一真實來源 + 合規率量測
+### 5. 抽取 schema 單一真實來源 + 合規率量測
 
 - [schema.py](../src/indexer/schema.py) 是型別與關係定義的唯一來源，提示詞、正規化、稽核、匯出都從這裡取值。
 - **關係 keywords 採「關係類型,主題詞…」格式**：LightRAG 會拿 keywords 做向量檢索，只放關係代號會讓檢索失去主題資訊。
@@ -81,13 +81,13 @@
 | 實體類型合規率 | 7.3% | 99.1% |
 | 關係類型合規率 | 0% | 100% |
 
-### 5. 抽取後正規化：保守、可預覽
+### 6. 抽取後正規化：保守、可預覽
 
 - [normalizer.py](../src/indexer/normalizer.py) 在抽取後合併別名與變體，例如「三星／Samsung／三星電子」、「應用材料公司→應用材料」。
 - 刪除非實體後，**只清掉「因此才變孤立」的節點**。原本就孤立的合法實體保留，舊版會刪掉所有孤立節點，連合法實體一起誤刪。
 - CLI 預設 dry-run，要加 `--apply` 才會寫入；`--prune` 需明確要求。
 
-### 6. 共現過濾的誤判控制
+### 7. 共現過濾的誤判控制
 
 - [pipeline.py](../src/ingestion/pipeline.py) 只收錄同時提到至少 2 個 seed 實體的新聞，並處理中文斷詞的常見陷阱：
   - **短中文名**（≤2 字，如「全新」「光環」）同時是常用詞：只在文章另有強實體或半導體領域詞時才算數。
@@ -99,26 +99,26 @@
 
 ## 三、可靠性：中斷、配額、重啟都不掉資料
 
-### 7. Checkpoint 只在資料真正送進索引後才寫
+### 8. Checkpoint 只在資料真正送進索引後才寫
 
 - [ingest.py](../src/tasks/ingest.py)：過濾階段不寫任何狀態；LightRAG 提交成功後**立刻** commit `processed_docs.jsonl` 與 `seen_urls.txt`。
 - commit 必須排在續傳與正規化之前，因為後兩者可能失敗。曾經排在它們之後，續傳一失敗，文件已進索引卻不在引用語料中，引用這些文件的回答會全部驗證失敗。
 - 兩個檔案都以 URL 去重，重複執行是冪等的。
 
-### 8. 配額耗盡的續傳
+### 9. 配額耗盡的續傳
 
 - 每次觸發擷取都會跑續傳，即使沒有新文件也會把 pending、failed、processing 的文件重新排隊（`resume_stuck_docs`）。Gemini free tier 撞到 429 後，隔天再觸發一次即可續跑。
 - LightRAG 1.4.16 每次收到重複內容都會新增一筆 `dup-*` failed 紀錄，id 每次不同、會無限累積，讓「還有失敗文件」的判斷失真。專案會主動清除這些紀錄（`purge_duplicate_markers`）。
 
 - **任務成敗以文件狀態為準**：LightRAG 的 `ainsert` 與續跑在單篇失敗時不拋例外，只記在 doc_status。擷取結束時再查一次（`unindexed_errors`），有未索引的文件就把任務標為 failed 並附可公開的原因。2026-12-15 在全新副本實測發現：Ollama 沒開時 5 篇全部失敗，任務卻回報成功。代價是若有一直失敗的舊文件，之後每次任務都會標 failed。
 
-### 9. 嵌入模型綁定 workspace
+### 10. 嵌入模型綁定 workspace
 
 - [factory.py](../src/indexer/factory.py) 把建立時的嵌入模型（provider、model、維度）記在 `embedding_meta.json`，設定不符就拒絕啟動。
 - nano-vectordb 只在維度不同時報錯；換成同維度的其他模型會默默混用新舊向量，檢索失準卻不報錯。
 - 已有向量卻沒有紀錄時同樣拒絕啟動。舊版會「假設就是目前設定」並寫入紀錄，之後再也偵測不到混用，等於在檢查最需要的時候自己放行。
 
-### 10. 整批重建的安全措施
+### 11. 整批重建的安全措施
 
 - [reindex_workspace.py](../src/tasks/reindex_workspace.py)：
   - `--fresh` 清空前先完整備份到 `.staging/`；語料為空時中止，不清空 workspace。
@@ -126,7 +126,7 @@
   - 保留抽取快取，未變更的 chunk 不再呼叫 LLM。
 - 嵌入從 Gemini 改用本機 Ollama：Gemini 嵌入免費額度有每日限制。
 
-### 11. 其他耐久性細節
+### 12. 其他耐久性細節
 
 - **JSONL 黏行修復**（[jsonl_repair.py](../src/ingestion/jsonl_repair.py)）：寫入前補換行、寫入後驗證並自動修復，讀取端也能拆解黏在一起的行。
 - **Job 狀態持久化**（[job_service.py](../src/services/job_service.py)）：以先寫暫存檔再取代的方式原子寫入；重啟時把執行中的 job 標記為「interrupted by restart」，不會永遠顯示執行中。
@@ -141,32 +141,32 @@
 
 ## 四、安全性
 
-### 12. 預設安全（secure by default）
+### 13. 預設安全（secure by default）
 
 - [security.py](../src/api/security.py)：
   - 未設定 `APP_ENV` 時視為正式環境：Swagger 隱藏，CORS 只允許白名單。只有明確的 `development` 才全開。
-  - 會修改圖譜或設定、會觸發擷取（大量耗用 LLM 配額）的端點需要 `X-Admin-Token`，以固定時間比較（`secrets.compare_digest`）防時序攻擊；比較的是位元組而非字串，否則標頭含非 ASCII 字元時 `compare_digest` 會丟 TypeError，回 500 而不是 401。問答 `/search` 與唯讀端點不需權杖，因此對外部署時要在反向代理層限流（見 README）。
+  - 會修改圖譜或設定、會觸發擷取（大量耗用 LLM 配額）的端點需要 `X-Admin-Token`，以固定時間比較（`secrets.compare_digest`）防時序攻擊；比較的是位元組而非字串，否則標頭含非 ASCII 字元時 `compare_digest` 會丟 TypeError，回 500 而不是 401。問答 `/search` 與唯讀端點不需權杖，因此對外部署時要在反向代理層限流（見 [README](../README.md#api)）。
   - **取捨：讀取端點刻意不驗證**。`/entities`、`/graph/export`、`/ingest/jobs` 會公開實體描述與新聞網址，這對個人或內網部署是預期行為；若要對公網或多個客戶提供服務，需要加讀取端驗證或多租戶隔離，目前不在 MVP 範圍。
   - 非開發環境若忘了設定 token，這些端點一律拒絕，而不是變成任何人都能刪圖譜。
   - 前端遇到 401 會詢問權杖，存在 sessionStorage（關閉分頁即清除），不寫進程式或網址。
 - **錯誤訊息收斂**：例外細節（路徑、SQL）只寫進日誌。可由使用者修正的錯誤（實體不存在、名稱衝突）才回傳原因。
   - 背景擷取失敗也一樣（[errors.py](../src/utils/errors.py)）：舊版把 `str(e)` 存進 job 紀錄，而查詢 job 狀態不需驗證，任何人都看得到內部例外。現在已知原因（Ollama、配額、過載、模型名稱）照樣給可行動的提示，其他只回傳例外類型與 `job_id`，細節到日誌查。
 
-### 13. 前端 XSS 防護
+### 14. 前端 XSS 防護
 
 - 新聞標題與網址來自外部來源（RSS、使用者上傳的 CSV）。
 - [chat-view.js](../src/api/static/js/views/chat-view.js) 在 DOMPurify **之後**才拼接引用連結，因此另外做 HTML 跳脫，並只放行 `http(s)` 網址（`safeUrl`）。
 - 取代內容時用函式而不是字串，避免標題中的 `$&` 被當成特殊樣式展開。
 - 3D 圖譜的節點標籤以 innerHTML 呈現，名稱來自 LLM 的抽取結果，同樣做跳脫。
 
-### 14. 其他
+### 15. 其他
 
 - DuckDB 查詢全面參數化，並跳脫 LIKE 萬用字元。
 - 上傳 CSV 限制大小與編碼，並驗證必要欄位：欄名去除空白後，**檢查與取值用同一組名稱**，避免檢查通過卻讀不到值。
 - **上傳 CSV 刻意不加 CSV injection 前綴**：舊版在 `=`、`+`、`-`、`@` 開頭的欄位前加 `'`，但存下的檔案只給 `csv_scraper` 讀、不會匯出給試算表開啟，前綴反而混進送給 LLM 的標題與摘要，也寫進引用語料（`-5% 營收` 變成 `'-5% 營收`）。防護要放在「產生給人開啟的 CSV」的那一端，本專案目前沒有這種匯出。
 - 外部傳入的 `X-Correlation-ID` 只接受安全字元，防止以換行偽造日誌行。
 
-### 15. 前端套件供應鏈
+### 16. 前端套件供應鏈
 
 - **固定版本 + SRI**：CDN 上的第三方套件一律寫死版本並加 `integrity`。實測發現不帶版本的 marked 網址回傳的是 v15.0.12，因為 v16 起已經沒有 `marked.min.js`；CDN 會悄悄退回舊版，哪天換了檔案結構頁面就無聲壞掉。
 - **CI 的 GitHub Actions 以 commit SHA 固定**（[ci.yml](../.github/workflows/ci.yml)）：`@v4` 這類標籤可以被移動，上游帳號被入侵時會直接在 CI 裡執行。註解標出對應版本，升級時要一併換 SHA。DOMPurify 也從 3.0.8 升到 3.5.1（3.1.3、3.2.4、3.3.2 都修過 XSS 繞過；3.5.1 在 OSV 沒有已知漏洞，2026-12-22 查詢），升級後以前端實際使用的白名單設定重驗消毒結果。
