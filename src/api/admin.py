@@ -11,13 +11,13 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from src.api.security import require_admin
+from src.api.security import ADMIN_RESPONSES, require_admin
 from src.config.overrides import AdminOverrides, apply_overrides_to_settings
 from src.config.settings import settings
 from src.ingestion.ontology_loader import OntologyLoader, resolve_ontology_path
 from src.utils.logger import logger
 
-router = APIRouter(prefix="/admin", tags=["Admin"])
+router = APIRouter(prefix="/admin", tags=["管理"])
 
 class AdminConfigUpdate(BaseModel):
     enabled_rss_feeds: Optional[List[str]] = None
@@ -122,15 +122,15 @@ def _build_config_payload() -> dict:
     }
 
 
-@router.get("/config")
+@router.get("/config", summary="取得來源、seed 實體與本體統計")
 def get_admin_config():
     """回傳目前有效的來源設定、seed 實體（含來源分類）與 ontology 統計。"""
     return _build_config_payload()
 
 
-@router.put("/config", dependencies=[Depends(require_admin)])
+@router.put("/config", summary="更新來源與自訂 seed 實體", dependencies=[Depends(require_admin)], responses=ADMIN_RESPONSES)
 def update_admin_config(request: AdminConfigUpdate):
-    """更新來源設定 / seed 覆寫，並同步進記憶體 settings。"""
+    """寫入 data/admin_overrides.json 並立即生效，不修改 settings.yaml。"""
     overrides = AdminOverrides()
 
     if request.reset_sources:
@@ -155,9 +155,9 @@ def update_admin_config(request: AdminConfigUpdate):
     return {"status": "success", "data": _build_config_payload()}
 
 
-@router.post("/ontology/reload", dependencies=[Depends(require_admin)])
+@router.post("/ontology/reload", summary="重新載入產業本體", dependencies=[Depends(require_admin)], responses=ADMIN_RESPONSES)
 def reload_ontology():
-    """重新載入產業本體至 DuckDB（INSERT OR IGNORE，冪等）。"""
+    """把產業本體重新載入 DuckDB，重複執行結果相同。"""
     try:
         loader = OntologyLoader(resolve_ontology_path())
         loader.load_and_transform()

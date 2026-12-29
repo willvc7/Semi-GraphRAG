@@ -33,6 +33,13 @@ def bind_host() -> str:
     return os.getenv("API_HOST") or ("127.0.0.1" if is_development() else "0.0.0.0")
 
 
+# Swagger 用：掛 require_admin 的端點可能回傳的錯誤
+ADMIN_RESPONSES = {
+    401: {"description": "缺少管理權杖或權杖不正確"},
+    403: {"description": "伺服器未設定 ADMIN_API_TOKEN，管理操作已停用"},
+}
+
+
 async def require_admin(x_admin_token: Optional[str] = Header(default=None)) -> None:
     if ADMIN_API_TOKEN is None:
         if is_development():

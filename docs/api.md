@@ -1,6 +1,6 @@
 # API 說明
 
-服務啟動後的預設位址為 `http://localhost:8888`。`APP_ENV=development` 時，也可以在 `/api/docs`（Swagger UI）直接試用。OpenAPI 規格檔位於 `/openapi.json`，可匯入 Postman 等工具。
+服務啟動後的預設位址為 `http://localhost:8888`。`APP_ENV=development` 時，也可以在 `/api/docs`（Swagger UI）直接試用。規格檔位於 `/openapi.json`，可匯入 Postman 等工具。其他環境兩者都會關閉。
 
 ## 驗證
 

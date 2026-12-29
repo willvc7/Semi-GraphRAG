@@ -48,14 +48,37 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Failed to finalize LightRAG storages: {e}", exc_info=True)
 
+# 與 pyproject.toml 的 version 一致（專案本身不安裝成套件，無法用 importlib.metadata 讀取；測試會比對）
+API_VERSION = "0.1.0"
+
+# Swagger 的分類與顯示順序
+OPENAPI_TAGS = [
+    {"name": "問答", "description": "以圖譜檢索生成回答，並驗證每個引用的來源"},
+    {"name": "圖譜", "description": "匯出圖譜，以及檢視、編輯、合併、刪除實體"},
+    {"name": "擷取", "description": "上傳或觸發新聞擷取，查詢背景工作狀態"},
+    {"name": "管理", "description": "資料來源、seed 實體與產業本體"},
+    {"name": "系統", "description": "服務狀態"},
+]
+
+
+def docs_urls(environment: str) -> dict:
+    """只有開發模式提供 Swagger UI 與 OpenAPI 規格檔，其他環境兩者都關閉。"""
+    enabled = environment == "development"
+    return {
+        "docs_url": "/api/docs" if enabled else None,
+        "openapi_url": "/openapi.json" if enabled else None,
+        "redoc_url": None,
+    }
+
+
 # 建立 FastAPI 應用程式
 app = FastAPI(
     title="Semi-GraphRAG API",
-    description="半導體供應鏈因果圖譜系統 API (Powered by LightRAG)",
-    version="1.0.0",
+    description="半導體供應鏈因果知識圖譜 RAG 系統。會修改資料的端點需在 `X-Admin-Token` 標頭帶入管理權杖。",
+    version=API_VERSION,
+    openapi_tags=OPENAPI_TAGS,
     lifespan=lifespan,
-    docs_url="/api/docs" if ENVIRONMENT == "development" else None, # 正式環境隱藏 Swagger UI
-    redoc_url=None
+    **docs_urls(ENVIRONMENT),
 )
 
 # --- 中介軟體 (Middleware) 設定 ---

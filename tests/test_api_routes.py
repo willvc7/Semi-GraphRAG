@@ -4,6 +4,9 @@ TestClient 不用 with 區塊，因此不會跑 lifespan（不初始化 LightRAG
 只打會在驗證階段結束、或由假物件處理的請求，不寫入 data/。
 """
 import csv
+import re
+import tomllib
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -12,7 +15,7 @@ from fastapi.testclient import TestClient
 import src.api.entities as entities_api
 import src.api.security as security
 import src.api.upload as upload_api
-from src.api.main import app
+from src.api.main import API_VERSION, OPENAPI_TAGS, app, docs_urls
 from src.services.search_service import SearchService, get_search_service
 from tests.test_search_service import URL_A, FakeDocRepo, FakeIndexer, answer
 
@@ -218,3 +221,37 @@ def test_development_only_listens_locally_by_default(monkeypatch, env, api_host,
     if api_host is not None:
         monkeypatch.setenv("API_HOST", api_host)
     assert security.bind_host() == expected
+
+
+def _operations():
+    for path, methods in app.openapi()["paths"].items():
+        for method, operation in methods.items():
+            yield method.upper(), path, operation
+
+
+def test_every_endpoint_is_documented_in_swagger():
+    tags = {t["name"] for t in OPENAPI_TAGS}
+    for method, path, operation in _operations():
+        assert set(operation.get("tags", [])) <= tags and operation.get("tags"), (method, path)
+        assert operation.get("description"), (method, path)
+        # 沒寫 summary 時 FastAPI 會用函式名產生英文標題
+        assert re.search(r"[\u4e00-\u9fff]", operation["summary"]), (method, path)
+
+
+def test_api_doc_lists_exactly_the_real_endpoints():
+    text = Path("docs/api.md").read_text(encoding="utf-8")
+    documented = {(m, p, bool(token.strip()))
+                  for m, p, token in re.findall(r"^\| `(\w+)` \| `([^`]+)` \|([^|]*)\|", text, re.M)}
+    # 401 只出現在掛了 require_admin 的端點（ADMIN_RESPONSES）
+    actual = {(m, p, "401" in op["responses"]) for m, p, op in _operations()}
+    assert documented == actual
+
+
+def test_api_version_matches_project():
+    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert API_VERSION == project["version"]
+
+
+def test_docs_and_spec_are_only_served_in_development():
+    assert docs_urls("development")["openapi_url"] == "/openapi.json"
+    assert not any(docs_urls("production").values())

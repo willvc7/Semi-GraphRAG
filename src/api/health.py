@@ -16,7 +16,7 @@ from src.utils.logger import logger
 
 EMBEDDER_TIMEOUT_SECONDS = 2
 
-router = APIRouter(tags=["Health"])
+router = APIRouter(tags=["系統"])
 
 
 def _with_tag(model: str) -> str:
@@ -37,11 +37,12 @@ async def check_embedder() -> str:
     return "ok" if _with_tag(embedding.model) in installed else "model_missing"
 
 
-@router.get("/health")
+@router.get("/health", summary="檢查服務狀態", responses={503: {"description": "索引尚未初始化"}})
 async def health(
     indexer: GraphIndexer = Depends(get_indexer),
     doc_repo: DocumentRepository = Depends(get_document_repository),
 ):
+    """回報索引、語料與嵌入服務的狀態；Ollama 未啟動或語料為空時回 200 與 degraded。"""
     documents = await doc_repo.document_count()
     checks = {
         "index": "ok" if indexer.is_ready else "not_initialized",

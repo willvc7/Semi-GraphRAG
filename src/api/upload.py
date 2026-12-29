@@ -6,14 +6,14 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 
-from src.api.security import require_admin
+from src.api.security import ADMIN_RESPONSES, require_admin
 from src.tasks.ingest import run_ingestion_pipeline
 from src.services.job_service import job_service
 from src.ingestion.scrapers.csv_scraper import REQUIRED_CSV_COLUMNS
 from src.config.settings import settings
 from src.utils.logger import logger
 
-router = APIRouter(prefix="/ingest", tags=["Ingest"])
+router = APIRouter(prefix="/ingest", tags=["擷取"])
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 UPLOAD_DIR = os.path.join(REPO_ROOT, "data", "uploads")
@@ -64,8 +64,14 @@ def _validate_and_save_csv(filename: str, raw: bytes) -> str:
     return save_path
 
 
-@router.post("/upload", dependencies=[Depends(require_admin)])
+@router.post(
+    "/upload",
+    summary="上傳新聞 CSV",
+    dependencies=[Depends(require_admin)],
+    responses={**ADMIN_RESPONSES, 400: {"description": "檔案格式、編碼、大小或必要欄位不符"}},
+)
 async def upload_csv(file: UploadFile = File(...)):
+    """接受 UTF-8 編碼、5 MB 以內的 CSV，在背景擷取並回傳 job_id。"""
     # 快速失敗：若目前沒有 seed entities，共現過濾必然無法執行。
     # 必須在存檔前檢查，否則每次失敗都在 data/uploads/ 留下孤兒檔。
     seed_entities = settings.ontology.get("seed_entities", [])

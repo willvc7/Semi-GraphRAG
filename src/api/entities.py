@@ -2,12 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Dict, List, Optional
 
-from src.api.security import require_admin
+from src.api.security import ADMIN_RESPONSES, require_admin
 from src.indexer.engine import GraphIndexer
 from src.indexer.schema import ENTITY_TYPES
 from src.utils.logger import logger
 
-router = APIRouter(prefix="/entities", tags=["Entities"])
+router = APIRouter(prefix="/entities", tags=["圖譜"])
 
 ENTITY_NAME_MAX = 100
 DESCRIPTION_MAX = 4000
@@ -74,9 +74,9 @@ async def _get_rag():
 
 # --- API 端點 ---
 
-@router.get("")
+@router.get("", summary="列出所有實體")
 async def list_all_entities():
-    """取得 LightRAG 中所有的實體與屬性"""
+    """一次回傳動態圖譜的所有實體與屬性，尚未分頁。"""
     try:
         rag = await _get_rag()
 
@@ -98,9 +98,9 @@ async def list_all_entities():
         raise HTTPException(status_code=500, detail="無法取得實體列表，請查看伺服器日誌。")
 
 
-@router.post("/edit", dependencies=[Depends(require_admin)])
+@router.post("/edit", summary="編輯或重新命名實體", dependencies=[Depends(require_admin)], responses=ADMIN_RESPONSES)
 async def edit_entity(request: EntityEditRequest):
-    """編輯與重新命名實體"""
+    """只開放修改名稱、類型與描述；類型必須在 schema 內，或維持原本的類型。"""
     try:
         rag = await _get_rag()
 
@@ -124,9 +124,9 @@ async def edit_entity(request: EntityEditRequest):
         raise HTTPException(status_code=500, detail="更新與重新命名失敗，請查看伺服器日誌。")
 
 
-@router.delete("/{entity_name}", dependencies=[Depends(require_admin)])
+@router.delete("/{entity_name}", summary="刪除實體及其關係", dependencies=[Depends(require_admin)], responses=ADMIN_RESPONSES)
 async def delete_entity(entity_name: str):
-    """徹底刪除特定實體與其關聯的所有關係和向量"""
+    """刪除實體，以及與它相連的所有關係和向量。"""
     try:
         rag = await _get_rag()
 
@@ -144,9 +144,9 @@ async def delete_entity(entity_name: str):
         raise HTTPException(status_code=500, detail="刪除失敗，請查看伺服器日誌。")
 
 
-@router.post("/merge", dependencies=[Depends(require_admin)])
+@router.post("/merge", summary="合併重複實體", dependencies=[Depends(require_admin)], responses=ADMIN_RESPONSES)
 async def merge_entities(request: EntityMergeRequest):
-    """合併實體"""
+    """把多個實體合併成一個，關係一併轉移到目標實體。"""
     try:
         rag = await _get_rag()
 

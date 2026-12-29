@@ -7,7 +7,7 @@ from typing import List, Literal, Optional
 
 class SearchRequest(BaseModel):
     """
-    搜索 API 的請求模型
+    問答請求
     """
     query: str = Field(
         ..., 
@@ -24,11 +24,11 @@ class SearchRequest(BaseModel):
         default=None,
         ge=1,
         le=200,
-        description="檢索返回的 Top-K 區塊數量"
+        description="檢索的實體／關係數量"
     )
     only_need_context: Optional[bool] = Field(
         default=None, 
-        description="是否僅返回上下文，不調用 LLM 生成回答"
+        description="只回傳檢索到的上下文，不生成回答，也不做引用驗證"
     )
     # 只影響尚未快取的問題：查詢快取鍵不含溫度，同一題重問會直接回傳快取
     temperature: Optional[float] = Field(
@@ -53,4 +53,4 @@ class SearchResponse(BaseModel):
     used_sources: List[SourceItem] = []
 
 class IngestRequest(BaseModel):
-    source_type: str = Field(default="rss")
+    source_type: str = Field(default="rss", description="寫入工作紀錄的標籤，不影響實際擷取的來源")
