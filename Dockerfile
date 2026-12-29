@@ -4,7 +4,9 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.15 /uv /uvx /bin/
 
 WORKDIR /app
 
+# API_HOST：容器內監聽所有介面，連接埠對外開放的範圍由 docker 的 ports 決定
 ENV PYTHONPATH=/app \
+    API_HOST=0.0.0.0 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

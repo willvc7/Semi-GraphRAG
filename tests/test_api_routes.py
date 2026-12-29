@@ -204,3 +204,17 @@ def test_upload_keeps_cells_starting_with_formula_chars(tmp_path, monkeypatch):
     with open(path, encoding="utf-8-sig", newline="") as f:
         row = next(csv.DictReader(f))
     assert (row["title"], row["summary"]) == ("-5% 營收", "+3 成長")
+
+
+@pytest.mark.parametrize("env, api_host, expected", [
+    ("development", None, "127.0.0.1"),
+    ("development", "0.0.0.0", "0.0.0.0"),
+    ("development", "", "127.0.0.1"),
+    ("production", None, "0.0.0.0"),
+])
+def test_development_only_listens_locally_by_default(monkeypatch, env, api_host, expected):
+    monkeypatch.setattr(security, "ENVIRONMENT", env)
+    monkeypatch.delenv("API_HOST", raising=False)
+    if api_host is not None:
+        monkeypatch.setenv("API_HOST", api_host)
+    assert security.bind_host() == expected

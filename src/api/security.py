@@ -24,6 +24,15 @@ def is_development() -> bool:
     return ENVIRONMENT == "development"
 
 
+def bind_host() -> str:
+    """服務監聽的位址；API_HOST 優先。
+
+    開發模式未設權杖時管理端點免驗證，所以預設只允許本機連線，避免同一網路的其他人修改圖譜。
+    容器內必須監聽所有介面才能從外部連入，由 Dockerfile 設定 API_HOST。
+    """
+    return os.getenv("API_HOST") or ("127.0.0.1" if is_development() else "0.0.0.0")
+
+
 async def require_admin(x_admin_token: Optional[str] = Header(default=None)) -> None:
     if ADMIN_API_TOKEN is None:
         if is_development():

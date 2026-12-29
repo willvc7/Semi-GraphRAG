@@ -1,6 +1,6 @@
 # API 說明
 
-服務啟動後的預設位址為 `http://localhost:8888`。`APP_ENV=development` 時，也可以在 `/api/docs`（Swagger）直接試用。
+服務啟動後的預設位址為 `http://localhost:8888`。`APP_ENV=development` 時，也可以在 `/api/docs`（Swagger UI）直接試用。OpenAPI 規格檔位於 `/openapi.json`，可匯入 Postman 等工具。
 
 ## 驗證
 
@@ -11,6 +11,8 @@
 | 已設定 | 任何環境 | 權杖正確才放行，缺少或錯誤回 401 |
 | 未設定 | `APP_ENV=development` | 免驗證 |
 | 未設定 | 其他環境（預設） | 一律回 403 |
+
+開發模式直接執行時預設只監聽 `127.0.0.1`，其他裝置無法連入；可用 `API_HOST` 變更。以 Docker 執行時，連接埠會對外開放，請務必設定權杖。
 
 其餘端點不需驗證，包含實體描述、新聞網址與擷取紀錄。
 

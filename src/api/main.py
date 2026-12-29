@@ -9,7 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from src.api.health import router as health_router
 from src.api.routes import router
-from src.api.security import ENVIRONMENT
+from src.api.security import ENVIRONMENT, bind_host
 from src.utils.logger import CorrelationIdMiddleware, logger
 from src.indexer.engine import GraphIndexer
 
@@ -105,7 +105,7 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", 8888))
     uvicorn.run(
         "src.api.main:app", 
-        host="0.0.0.0", 
+        host=bind_host(),
         port=port, 
         reload=(ENVIRONMENT == "development"),
         log_config=None,

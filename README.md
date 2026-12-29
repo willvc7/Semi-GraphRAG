@@ -206,7 +206,7 @@ npm run lint
 
 修改資料的端點需要管理權杖。全部端點、請求欄位與錯誤碼見 [API 說明](docs/api.md)。
 
-> **對外部署前**：服務會監聽所有網路介面，且只提供 HTTP。請放在 HTTPS 反向代理（如 Nginx、Caddy）之後，設定 `ADMIN_API_TOKEN` 與 `CORS_ORIGINS`，並保持 `APP_ENV` 未設定（預設為 production）。`/api/v1/search` 沒有內建限流，且每次查詢都可能消耗 LLM 配額，應在反向代理層加上限流。
+> **對外部署前**：開發模式只允許本機連線（Docker 除外），其他環境會監聽所有網路介面，且只提供 HTTP。請放在 HTTPS 反向代理（如 Nginx、Caddy）之後，設定 `ADMIN_API_TOKEN` 與 `CORS_ORIGINS`，並保持 `APP_ENV` 未設定（預設為 production）。`/api/v1/search` 沒有內建限流，且每次查詢都可能消耗 LLM 配額，應在反向代理層加上限流。
 
 ## 專案結構
 
