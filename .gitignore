@@ -34,6 +34,7 @@ data/processed/
 
 # --- Runtime admin overrides written by the admin UI ---
 data/admin_overrides.json
+data/admin_overrides.json.tmp
 
 # --- User-uploaded CSV files ---
 data/uploads/

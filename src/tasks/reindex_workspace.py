@@ -27,11 +27,13 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from src.config.settings import settings
 from src.ingestion.jsonl_repair import parse_line_fragments
 from src.ingestion.models import SemiconductorDocument
 
-DEFAULT_JSONL = "data/processed/processed_docs.jsonl"
-DEFAULT_WS = "data/index_output/lightrag_workspace"
+# 與執行中的服務用同一組路徑：--fresh 清空的必須就是接下來要重建的那個 workspace
+DEFAULT_JSONL = settings.PROCESSED_DOCS_PATH
+DEFAULT_WS = settings.working_dir
 
 
 def load_corpus(jsonl_path: str):

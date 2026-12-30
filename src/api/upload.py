@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import os
@@ -36,9 +37,15 @@ def _validate_and_save_csv(filename: str, raw: bytes) -> str:
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="僅接受 UTF-8 編碼的 CSV 檔案（可含 BOM）")
 
-    reader = csv.DictReader(io.StringIO(text))
-    fieldnames = [(name or "").strip() for name in (reader.fieldnames or [])]
-    reader.fieldnames = fieldnames
+    try:
+        # newline=None：把舊式 Mac 的單獨 CR 換行一併轉成 LF，否則 csv 模組會直接拒絕
+        reader = csv.DictReader(io.StringIO(text, newline=None))
+        fieldnames = [(name or "").strip() for name in (reader.fieldnames or [])]
+        reader.fieldnames = fieldnames
+        rows = [[row.get(col) or "" for col in fieldnames] for row in reader]
+    except csv.Error as e:
+        logger.warning(f"Rejected malformed CSV upload: {e}")
+        raise HTTPException(status_code=400, detail="CSV 內容無法解析：可能有未關閉的引號，或單一欄位過長")
     missing = [col for col in REQUIRED_CSV_COLUMNS if col not in fieldnames]
     if missing:
         raise HTTPException(
@@ -49,8 +56,7 @@ def _validate_and_save_csv(filename: str, raw: bytes) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(fieldnames)
-    for row in reader:
-        writer.writerow([row.get(col) or "" for col in fieldnames])
+    writer.writerows(rows)
 
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     save_path = os.path.join(
@@ -79,7 +85,7 @@ async def upload_csv(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="目前沒有 seed entities，無法執行共現過濾")
 
     raw = await file.read(MAX_UPLOAD_SIZE + 1)
-    save_path = _validate_and_save_csv(file.filename or "", raw)
+    save_path = await asyncio.to_thread(_validate_and_save_csv, file.filename or "", raw)
 
     async def _run(job_id: str) -> dict:
         return await run_ingestion_pipeline(

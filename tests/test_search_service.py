@@ -280,3 +280,44 @@ async def test_only_citation_failures_stay_500():
     with pytest.raises(HTTPException) as exc:
         await search(indexer)
     assert exc.value.status_code == 500
+
+
+async def test_unexpected_query_error_is_a_service_failure():
+    # 不是 QueryFailedError 的例外（連線中斷、初始化失敗）同樣是服務問題，不可回 500
+    indexer = FakeIndexer(QueryFailedError("503 UNAVAILABLE"), ConnectionError("reset"), RuntimeError("429 quota"))
+    with pytest.raises(HTTPException) as exc:
+        await search(indexer)
+    assert exc.value.status_code == 502
+    assert "配額" in exc.value.detail
+
+
+async def test_stream_broken_midway_is_retried():
+    async def broken():
+        yield "台積電"
+        raise ConnectionError("stream reset")
+
+    result = await search(FakeIndexer(broken(), answer("台積電擴產 [1]。", {1: URL_A})))
+    assert result.answer == "台積電擴產 [1]。"
+
+
+async def test_validation_crash_clears_cache_before_retry():
+    class FlakyRepo(FakeDocRepo):
+        calls = 0
+
+        async def find_urls_by_titles(self, titles):
+            self.calls += 1
+            if self.calls == 1:
+                raise OSError("corpus unreadable")
+            return await super().find_urls_by_titles(titles)
+
+    good = answer("台積電擴產 [1]。", {1: URL_A})
+    indexer = FakeIndexer(good, good)
+    result = await search(indexer, FlakyRepo())
+    assert result.used_sources[0].url == URL_A
+    assert indexer.invalidated == ["問題"]  # 不清掉的話，重試只會拿到同一份快取
+
+
+async def test_context_only_unexpected_error_is_502():
+    with pytest.raises(HTTPException) as exc:
+        await search(FakeIndexer(ConnectionError("reset")), only_need_context=True)
+    assert exc.value.status_code == 502

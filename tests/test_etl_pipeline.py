@@ -94,3 +94,13 @@ def test_commit_is_idempotent(pipeline, tmp_path):
     # 新的 pipeline 實例讀回 seen_urls，已處理的 URL 不會再進入過濾結果
     again = ETLPipeline(SEEDS, output_dir=str(tmp_path))
     assert again.process([make_doc("https://e.com/a", content)]) == []
+
+
+def test_default_output_follows_processed_docs_path(tmp_path, monkeypatch):
+    # 引用驗證讀 PROCESSED_DOCS_PATH；ETL 寫到別處的話，問答會一直以為沒有語料
+    path = tmp_path / "custom" / "corpus.jsonl"
+    monkeypatch.setattr(settings, "PROCESSED_DOCS_PATH", str(path))
+    pipeline = ETLPipeline(SEEDS)
+    pipeline.commit([make_doc("https://example.com/a", "台積電與三星電子在先進製程上競爭")])
+    assert "https://example.com/a" in path.read_text(encoding="utf-8")
+    assert (path.parent / "seen_urls.txt").exists()

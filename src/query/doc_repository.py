@@ -1,6 +1,7 @@
 import os
 import asyncio
 from typing import Dict, Optional, Set
+from src.config.settings import settings
 from src.utils.logger import logger
 from src.ingestion.jsonl_repair import parse_line_fragments
 
@@ -102,8 +103,7 @@ def title_from_content(content: str) -> str:
 # =====================================================================
 # Singleton Instance & Dependency Injection
 # =====================================================================
-JSONL_PATH = os.getenv("PROCESSED_DOCS_PATH", "data/processed/processed_docs.jsonl")
-document_repository_instance = DocumentRepository(JSONL_PATH)
+document_repository_instance = DocumentRepository(settings.PROCESSED_DOCS_PATH)
 
 def get_document_repository() -> DocumentRepository:
     return document_repository_instance

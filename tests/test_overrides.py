@@ -1,10 +1,12 @@
 """管理覆寫：None 代表「沿用 settings.yaml」，[] 代表「使用者明確停用」，兩者不可混用。"""
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 import src.config.overrides as ov
+from src.ingestion.ontology_loader import SAMPLE_ONTOLOGY_PATH, OntologyLoader
 
 RealOverrides = ov.AdminOverrides  # fixture 會把模組上的類別換成綁定暫存路徑的工廠
 
@@ -19,7 +21,7 @@ def overrides_path(tmp_path, monkeypatch):
     path = tmp_path / "admin_overrides.json"
     monkeypatch.setattr(ov, "AdminOverrides", lambda: RealOverrides(str(path)))
     monkeypatch.setattr(ov, "_load_base_yaml", lambda: BASE_YAML)
-    monkeypatch.setattr(ov, "_db_entity_names", lambda db_path: ["三星電子"])
+    monkeypatch.setattr(ov, "db_company_names", lambda db_path: ["三星電子"])
     return path
 
 
@@ -73,3 +75,29 @@ def test_corrupt_file_falls_back_to_defaults(overrides_path):
     overrides_path.write_text("{not json", encoding="utf-8")
     store = RealOverrides(str(overrides_path))
     assert (store.rss_feeds, store.csv_files, store.seed_entities_extra) == (None, None, [])
+
+
+def test_category_names_are_not_seeds(tmp_path, monkeypatch):
+    # 分類詞（晶圓代工、IC 設計）當成 seed 的話，一家公司加一個分類詞就能通過「至少兩個實體」的過濾
+    db_path = str(tmp_path / "seeds.duckdb")
+    monkeypatch.setenv("DB_PATH", db_path)
+    OntologyLoader(str(Path(__file__).resolve().parents[1] / SAMPLE_ONTOLOGY_PATH)).load_and_transform()
+
+    names = ov.db_company_names(db_path)
+
+    assert len(names) == 30
+    assert "台積電" in names and "晶圓代工" not in names
+
+
+def test_interrupted_save_keeps_previous_overrides(overrides_path, monkeypatch):
+    RealOverrides(str(overrides_path)).set_seed_entities_extra(["艾司摩爾"])
+
+    def crash(data, f, **kwargs):
+        f.write('{"seed_')
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ov.json, "dump", crash)
+    with pytest.raises(OSError):
+        RealOverrides(str(overrides_path)).set_seed_entities_extra([])
+
+    assert RealOverrides(str(overrides_path)).seed_entities_extra == ["艾司摩爾"]

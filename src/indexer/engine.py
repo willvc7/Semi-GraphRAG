@@ -242,7 +242,7 @@ class GraphIndexer:
                 mode=kwargs.get("mode", rag_cfg.mode),
                 only_need_context=kwargs.get("only_need_context", False),
                 user_prompt=settings.prompts.user_prompt,
-                enable_rerank=rag_cfg.enable_rerank,
+                enable_rerank=False,  # 未接 rerank 模型；不明確關閉的話 LightRAG 預設為開，每次查詢都會警告
                 top_k=rag_cfg.top_k,
                 chunk_top_k=rag_cfg.chunk_top_k,
                 max_entity_tokens=rag_cfg.max_entity_tokens,

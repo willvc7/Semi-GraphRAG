@@ -38,3 +38,27 @@ def test_db_path_without_directory(tmp_path, monkeypatch):
     with DuckDBRepository():
         pass
     assert (tmp_path / "g.duckdb").exists()
+
+
+def test_transient_file_lock_is_retried(db_path, monkeypatch):
+    real_connect, calls = duckdb.connect, []
+
+    def flaky(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise duckdb.IOException("file is being used by another process")
+        return real_connect(path)
+
+    monkeypatch.setattr(duckdb, "connect", flaky)
+    with DuckDBRepository() as repo:
+        assert repo.get_nodes() == []
+    assert len(calls) == 2
+
+
+def test_persistent_file_lock_still_raises(db_path, monkeypatch):
+    def locked(path):
+        raise duckdb.IOException("file is being used by another process")
+
+    monkeypatch.setattr(duckdb, "connect", locked)
+    with pytest.raises(duckdb.IOException):
+        DuckDBRepository()

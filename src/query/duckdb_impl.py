@@ -1,3 +1,5 @@
+import time
+
 import duckdb
 from typing import List, Dict, Any
 from src.query.repository import DataRepository
@@ -7,11 +9,28 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Windows 上關閉連線後立刻重開同一個檔，偶爾會得到「檔案正由另一個程序使用」（實測約 15 ms 後恢復）。
+# 本體重載正是這個模式：不重試的話，重載後讀不到公司名稱，seed 會變成空的
+CONNECT_ATTEMPTS = 5
+CONNECT_RETRY_DELAY = 0.05
+
+
+def _connect(db_path: str) -> duckdb.DuckDBPyConnection:
+    for attempt in range(1, CONNECT_ATTEMPTS + 1):
+        try:
+            return duckdb.connect(db_path)
+        except duckdb.IOException:
+            # 真的被其他程序長時間佔用時，仍會在約 0.2 秒後照常拋出
+            if attempt == CONNECT_ATTEMPTS:
+                raise
+            time.sleep(CONNECT_RETRY_DELAY)
+
+
 class DuckDBRepository(DataRepository):
     def __init__(self):
         self.db_path = os.getenv("DB_PATH", "data/index_output/semi_graph.duckdb")
         self._ensure_db_dir()
-        self.conn = duckdb.connect(self.db_path)
+        self.conn = _connect(self.db_path)
         self._init_schema()
 
     def close(self) -> None:

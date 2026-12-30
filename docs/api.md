@@ -47,8 +47,8 @@
 |---|---|---|---|
 | `GET` | `/health` | | 服務狀態：索引、語料、嵌入服務。索引未初始化回 503，其他問題回 200 與 `degraded` |
 | `GET` | `/api/v1/admin/config` | | 目前生效的來源、seed 實體與本體統計 |
-| `PUT` | `/api/v1/admin/config` | ✅ | 更新來源與自訂 seed（寫入 `data/admin_overrides.json`，不改 `settings.yaml`） |
-| `POST` | `/api/v1/admin/ontology/reload` | ✅ | 重新載入產業本體至 DuckDB（冪等） |
+| `PUT` | `/api/v1/admin/config` | ✅ | 更新來源與自訂 seed（寫入 `data/admin_overrides.json`，不改 `settings.yaml`）；`reset_sources` 會還原來源設定，並忽略同一請求的來源清單 |
+| `POST` | `/api/v1/admin/ontology/reload` | ✅ | 讓 DuckDB 的產業本體與檔案一致：新增、更新並移除檔案中已不存在的項目。檔案格式有誤時回 500 並保留現有資料 |
 
 ## 問答：`POST /api/v1/search`
 

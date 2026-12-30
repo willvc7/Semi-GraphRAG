@@ -16,7 +16,9 @@ import os
 import sys
 import tempfile
 
-DEFAULT_PATH = os.getenv("PROCESSED_DOCS_PATH", "data/processed/processed_docs.jsonl")
+from src.config.settings import settings
+
+DEFAULT_PATH = settings.PROCESSED_DOCS_PATH
 
 
 def parse_line_fragments(text: str):

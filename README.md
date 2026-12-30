@@ -162,11 +162,11 @@ curl -X POST http://localhost:8888/api/v1/search \
 
 ### 資料來源
 
-**產業本體**：repo 附小型範例 [`static_ontology.sample.json`](data/ontology/static_ontology.sample.json)（30 家公司、8 個分類）。開發與實測使用約 400 家公司的完整本體，因第三方資料授權限制未收錄。使用自己的資料時，依相同格式存為 `data/ontology/static_ontology.json`，載入時會優先採用。
+**產業本體**：repo 附小型範例 [`static_ontology.sample.json`](data/ontology/static_ontology.sample.json)（30 家公司、8 個分類）。開發與實測使用約 400 家公司的完整本體，因第三方資料授權限制未收錄。使用自己的資料時，依相同格式存為 `data/ontology/static_ontology.json`，載入時會優先採用。重新載入會讓資料庫與檔案一致，檔案中沒有的公司與分類（例如先前載入的範例）會被移除。
 
 **新聞**：repo 不含真實新聞。可在管理介面上傳 CSV（欄位：`title`、`summary`、`link`、`published_at`），或在「來源與 Seed」分頁勾選 RSS 來源。
 
-**過濾規則**：只收錄至少提到兩個 seed 實體的新聞。與常用詞同形的公司簡稱（如「全新」「大同」）列在 `settings.yaml` 的 `etl.ambiguous_seed_names`，不列入計算；發現誤收時可自行增補。
+**過濾規則**：只收錄至少提到兩個 seed 實體（本體中的公司，加上自訂的 seed）的新聞。與常用詞同形的公司簡稱（如「全新」「大同」）列在 `settings.yaml` 的 `etl.ambiguous_seed_names`，不列入計算；發現誤收時可自行增補。
 
 ### 切換模型供應商
 

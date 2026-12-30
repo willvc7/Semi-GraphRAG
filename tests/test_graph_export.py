@@ -17,7 +17,7 @@ def graph_path(tmp_path, monkeypatch):
     path = tmp_path / "graph.graphml"
     monkeypatch.setattr(graph_service, "DYNAMIC_GRAPH_PATH", str(path))
     monkeypatch.setattr(graph_service, "WORKSPACE_DIR", str(tmp_path))
-    monkeypatch.setattr(graph_service, "GRAPHML_RETRY_DELAY", 0)
+    monkeypatch.setattr(graph_service, "READ_RETRY_DELAY", 0)
     return path
 
 
@@ -87,3 +87,57 @@ async def test_missing_extract_cache_is_reported(graph_path):
     write_graph(graph_path)  # tmp_path 下沒有抽取快取
     result = await export()
     assert result["warnings"] == [graph_service.WARNING_DIRECTION_UNAVAILABLE]
+
+
+async def test_direction_read_is_retried(graph_path, monkeypatch):
+    write_graph(graph_path)
+    calls = []
+
+    async def flaky(workspace, names):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("half written cache")
+        return graph_service.DirectionIndex(votes={})
+
+    monkeypatch.setattr(graph_service, "load_direction_index", flaky)
+    await export()
+    assert len(calls) == 2
+
+
+async def test_ontology_type_and_layer_win_over_extracted_type(graph_path):
+    before = {n["name"]: n for n in (await export())["nodes"]}
+    graph = nx.Graph()
+    graph.add_node("晶圓代工", entity_type="technology")  # LLM 把分類詞抽成別的類型
+    graph.add_node("台積電", entity_type="product")
+    graph.add_node("HBM", entity_type="product")
+    nx.write_graphml(graph, graph_path)
+
+    after = {n["name"]: n for n in (await export())["nodes"]}
+
+    for name in ("晶圓代工", "台積電"):
+        assert after[name] == before[name]
+    assert (after["HBM"]["entity_type"], after["HBM"]["group"]) == ("product", "dynamic")
+
+
+async def test_core_view_ranks_companies_only(graph_path):
+    # 名額是「公司數」：高連結度的產品、地點不可占掉
+    graph = nx.Graph()
+    graph.add_node("中國", entity_type="location")
+    for name in ("台積電", "聯電", "輝達", "日月光投控"):
+        graph.add_node(name, entity_type="company")
+        graph.add_edge("中國", name, keywords="LOCATED_IN")
+    nx.write_graphml(graph, graph_path)
+
+    nodes = (await export(mode="core", top_companies=3))["nodes"]
+
+    assert {n["entity_type"] for n in nodes} == {"company", "category"}
+
+
+def test_paths_follow_working_dir():
+    # 只改 working_dir 時，匯出、稽核與重建都要跟著走
+    from src.config.settings import settings
+    from src.tasks import graph_audit, reindex_workspace
+
+    assert graph_service.WORKSPACE_DIR == settings.working_dir
+    assert Path(graph_service.DYNAMIC_GRAPH_PATH).parent == Path(settings.working_dir)
+    assert graph_audit.DEFAULT_WS == reindex_workspace.DEFAULT_WS == settings.working_dir

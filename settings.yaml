@@ -67,7 +67,6 @@ llm:
     max_entity_tokens: 6000
     max_relation_tokens: 8000
     max_total_tokens: 30000
-    enable_rerank: False
     max_retries: 2   # 引用驗證失敗時清除快取並重新生成的總嘗試次數
 
 # 提示詞

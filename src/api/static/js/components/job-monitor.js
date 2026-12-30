@@ -25,19 +25,17 @@ export function initJobMonitor({ onJobCompleted }) {
     const refreshBtn = document.getElementById('job-refresh-btn');
 
     let pollTimer = null;
-    let activeIds = new Set();
+    const activeIds = new Set();
 
     const isActive = j => j.status === 'queued' || j.status === 'running';
 
     function renderJobs(jobs) {
         // 偵測完成轉換：曾在 active 集合、現在已結束
-        const newActive = new Set(jobs.filter(isActive).map(j => j.job_id));
-        jobs.forEach(job => {
-            if (activeIds.has(job.job_id) && !newActive.has(job.job_id)) {
-                if (typeof onJobCompleted === 'function') onJobCompleted(job);
-            }
-        });
-        activeIds = newActive;
+        const completed = jobs.filter(j => activeIds.has(j.job_id) && !isActive(j));
+        // 追蹤中但不在清單裡的要留著：這份清單可能是在該工作提交之前就發出的請求
+        completed.forEach(j => activeIds.delete(j.job_id));
+        jobs.filter(isActive).forEach(j => activeIds.add(j.job_id));
+        if (typeof onJobCompleted === 'function') completed.forEach(onJobCompleted);
 
         if (!jobs || jobs.length === 0) {
             listEl.innerHTML = `
@@ -109,8 +107,13 @@ export function initJobMonitor({ onJobCompleted }) {
 
     refreshBtn.addEventListener('click', refreshJobs);
 
-    // 新工作啟動時（手動觸發 / CSV 上傳）立即刷新並開始輪詢
-    EventBus.on(EVENTS.INGEST_STARTED, () => refreshJobs());
+    // 新工作啟動時（手動觸發 / CSV 上傳）立即刷新並開始輪詢。
+    // 先登記 job_id：很快就結束的工作在第一次查詢時已是終態，不登記就不會觸發 onJobCompleted，
+    // 「執行擷取」按鈕會一直停用、也沒有結果提示
+    EventBus.on(EVENTS.INGEST_STARTED, jobId => {
+        activeIds.add(jobId);
+        refreshJobs();
+    });
 
     // 初次載入時若後端已有進行中的 job，直接開始輪詢
     refreshJobs();

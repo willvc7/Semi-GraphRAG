@@ -255,3 +255,21 @@ def test_api_version_matches_project():
 def test_docs_and_spec_are_only_served_in_development():
     assert docs_urls("development")["openapi_url"] == "/openapi.json"
     assert not any(docs_urls("production").values())
+
+
+def test_upload_rejects_unparsable_csv(client, dev_mode, tmp_path, monkeypatch):
+    # csv 模組單一欄位上限 131072 字元；未關閉的引號會把後面整份檔案吃成一欄
+    monkeypatch.setattr(upload_api, "UPLOAD_DIR", str(tmp_path))
+    raw = b"title,summary,link,published_at\n\"" + b"x" * 140_000
+    res = client.post("/api/v1/ingest/upload", files={"file": ("news.csv", raw, "text/csv")})
+    assert res.status_code == 400
+    assert "無法解析" in res.json()["detail"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_upload_accepts_cr_only_line_endings(tmp_path, monkeypatch):
+    monkeypatch.setattr(upload_api, "UPLOAD_DIR", str(tmp_path))
+    raw = b"title,summary,link,published_at\rT,S,https://example.com/a,2026-01-01\r"
+    path = upload_api._validate_and_save_csv("news.csv", raw)
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        assert [r["title"] for r in csv.DictReader(f)] == ["T"]

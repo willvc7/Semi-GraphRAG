@@ -1,7 +1,7 @@
 import os
 import re
 import threading
-from typing import List
+from typing import List, Optional
 from src.config.settings import settings
 from src.ingestion.models import SemiconductorDocument
 from src.ingestion.jsonl_repair import parse_line_fragments, repair_jsonl_file
@@ -13,7 +13,7 @@ _ASCII_RE = re.compile(r"^[0-9a-z .&+\-]+$")
 _jsonl_write_lock = threading.Lock()
 
 class ETLPipeline:
-    def __init__(self, seed_entities: List[str], output_dir: str = "data/processed"):
+    def __init__(self, seed_entities: List[str], output_dir: Optional[str] = None):
         # 名單與門檻在 settings.yaml 的 etl 區段
         rules = settings.etl
         ambiguous = {name.strip().lower() for name in rules.ambiguous_seed_names}
@@ -28,9 +28,12 @@ class ETLPipeline:
             for e in self.seed_entities
             if _ASCII_RE.match(e)
         }
-        self.output_dir = output_dir
-        self.history_file = os.path.join(output_dir, "seen_urls.txt")
-        self.jsonl_file = os.path.join(output_dir, "processed_docs.jsonl")
+        # 預設寫到 PROCESSED_DOCS_PATH：引用驗證讀的是同一個檔，寫到別處的話問答會一直回 503
+        self.jsonl_file = (
+            os.path.join(output_dir, "processed_docs.jsonl") if output_dir else settings.PROCESSED_DOCS_PATH
+        )
+        self.output_dir = os.path.dirname(self.jsonl_file) or "."
+        self.history_file = os.path.join(self.output_dir, "seen_urls.txt")
         os.makedirs(self.output_dir, exist_ok=True)
         self.seen_urls = self._load_seen_urls()
         self.jsonl_urls = self._load_jsonl_urls()

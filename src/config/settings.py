@@ -26,7 +26,6 @@ class RagConfig(BaseModel):
     max_entity_tokens: int = 6000
     max_relation_tokens: int = 8000
     max_total_tokens: int = 30000
-    enable_rerank: bool = False
     max_retries: int = 2
 
 class LLMConfig(BaseModel):
@@ -93,7 +92,6 @@ class Settings(BaseSettings):
     DB_PATH: str = "data/index_output/semi_graph.duckdb"
     LOG_LEVEL: str = "INFO"
     PROCESSED_DOCS_PATH: str = "data/processed/processed_docs.jsonl"
-    DYNAMIC_GRAPH_PATH: str = "data/index_output/lightrag_workspace/graph_chunk_entity_relation.graphml"
 
     scrapers: dict = Field(default_factory=lambda: {"rss_feeds": []})
     ontology: dict = Field(default_factory=lambda: {"seed_entities": []})

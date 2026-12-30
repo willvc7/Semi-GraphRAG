@@ -17,12 +17,13 @@ from datetime import datetime
 
 import networkx as nx
 
+from src.config.settings import settings
 from src.indexer.normalizer import load_alias_table, load_non_entity_rules, plan_normalization
 from src.indexer.schema import ENTITY_TYPES, LEGACY_TYPE_MAP, relation_types_of
 from src.ingestion.jsonl_repair import parse_line_fragments
 
-DEFAULT_WS = "data/index_output/lightrag_workspace"
-DEFAULT_JSONL = "data/processed/processed_docs.jsonl"
+DEFAULT_WS = settings.working_dir
+DEFAULT_JSONL = settings.PROCESSED_DOCS_PATH
 
 # 事件節點若只是日期/季度（「第四季」「12月18日」「2026年第一季」），代表抽取把時間誤當事件
 DATE_LIKE = re.compile(r"^(event_)?(\d{4}年)?(第[一二三四1-4]季|q[1-4]|\d{1,2}月(\d{1,2}日)?|\d{4}年)$", re.I)

@@ -102,8 +102,12 @@ class JobService:
                 for line in f:
                     if not line.strip():
                         continue
-                    data = json.loads(line)
-                    record = JobRecord.from_dict(data)
+                    try:
+                        record = JobRecord.from_dict(json.loads(line))
+                    except Exception as e:
+                        # 只略過這一行：中止的話，後面的紀錄會在下次寫檔時永久消失
+                        logger.warning("Skipping unreadable job record: {e}", e=str(e))
+                        continue
                     if record.status not in TERMINAL_STATUSES:
                         record.status = STATUS_FAILED
                         record.stage = "failed"

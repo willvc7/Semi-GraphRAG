@@ -104,3 +104,18 @@ async def test_job_waiting_for_previous_ingestion_is_queued(service, monkeypatch
     await asyncio.wait_for(entered.wait(), 1)
     await asyncio.sleep(0.01)
     assert service.get(job_id).status == js.STATUS_SUCCEEDED
+
+
+async def test_unreadable_record_does_not_drop_later_jobs(service):
+    async def ok(job_id):
+        return {"status": "ok"}
+
+    first, second = await service.submit("x", ok), await service.submit("x", ok)
+    await asyncio.sleep(0.01)
+    with open(js.JOBS_FILE, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    with open(js.JOBS_FILE, "w", encoding="utf-8") as f:
+        f.write("\n".join([lines[0], '{"job_id": ', lines[1]]))
+
+    reloaded = js.JobService()
+    assert reloaded.get(first) and reloaded.get(second)

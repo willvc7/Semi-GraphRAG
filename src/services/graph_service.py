@@ -1,19 +1,21 @@
 import os
 import asyncio
 import networkx as nx
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 from fastapi import HTTPException
+from src.config.settings import settings
 from src.utils.logger import logger
 from src.query.duckdb_impl import DuckDBRepository
 from src.indexer.relation_direction import DirectionIndex, load_direction_index
 from src.indexer.schema import LEGACY_TYPE_MAP, relation_type_of, relation_types_of
 
-DYNAMIC_GRAPH_PATH = os.getenv("DYNAMIC_GRAPH_PATH", "data/index_output/lightrag_workspace/graph_chunk_entity_relation.graphml")
-WORKSPACE_DIR = os.path.dirname(DYNAMIC_GRAPH_PATH)
+# 由 working_dir 推導，不另設路徑：兩者分開設定時只改一個，匯出會默默讀不到動態圖
+WORKSPACE_DIR = settings.working_dir
+DYNAMIC_GRAPH_PATH = os.path.join(WORKSPACE_DIR, "graph_chunk_entity_relation.graphml")
 
-# 擷取中的 LightRAG 會直接覆寫 GraphML（非原子寫入），匯出剛好撞上時讀到半個檔案，稍等重讀即可
-GRAPHML_READ_ATTEMPTS = 3
-GRAPHML_RETRY_DELAY = 0.5
+# 擷取中的 LightRAG 會直接覆寫 GraphML 與 LLM 快取（非原子寫入），匯出剛好撞上時讀到半個檔案，稍等重讀即可
+READ_ATTEMPTS = 3
+READ_RETRY_DELAY = 0.5
 
 # 匯出回應 warnings 欄位的代碼：圖仍可用，但內容不完整，前端據此提示使用者
 WARNING_DYNAMIC_GRAPH_UNAVAILABLE = "dynamic_graph_unavailable"
@@ -37,15 +39,15 @@ def _sync_read_graphml() -> Optional[nx.Graph]:
     return None
 
 
-async def _read_graphml_with_retry() -> Optional[nx.Graph]:
-    for attempt in range(1, GRAPHML_READ_ATTEMPTS + 1):
+async def _read_with_retry(label: str, read: Callable[[], Awaitable[Any]]) -> Any:
+    for attempt in range(1, READ_ATTEMPTS + 1):
         try:
-            return await asyncio.to_thread(_sync_read_graphml)
+            return await read()
         except Exception as e:
-            logger.warning(f"讀取 GraphML 失敗（{attempt}/{GRAPHML_READ_ATTEMPTS}）：{e}")
-            if attempt == GRAPHML_READ_ATTEMPTS:
+            logger.warning(f"讀取{label}失敗（{attempt}/{READ_ATTEMPTS}）：{e}")
+            if attempt == READ_ATTEMPTS:
                 raise
-            await asyncio.sleep(GRAPHML_RETRY_DELAY)
+            await asyncio.sleep(READ_RETRY_DELAY)
 
 class GraphService:
     def __init__(self):
@@ -68,7 +70,7 @@ class GraphService:
                 deg[t] += 1
 
         category_ids = {n["id"] for n in nodes if str(n.get("entity_type", "")).lower() == "category"}
-        companies = [n for n in nodes if str(n.get("entity_type", "")).lower() != "category"]
+        companies = [n for n in nodes if str(n.get("entity_type", "")).lower() == "company"]
         companies.sort(key=lambda n: deg.get(n["id"], 0), reverse=True)
         selected = category_ids | {n["id"] for n in companies[:top_companies]}
 
@@ -113,7 +115,7 @@ class GraphService:
             
             warnings: List[str] = []
             try:
-                G = await _read_graphml_with_retry()
+                G = await _read_with_retry(" GraphML ", lambda: asyncio.to_thread(_sync_read_graphml))
             except Exception:
                 logger.error("GraphML 無法讀取，本次只匯出靜態本體", exc_info=True)
                 warnings.append(WARNING_DYNAMIC_GRAPH_UNAVAILABLE)
@@ -133,9 +135,9 @@ class GraphService:
                     if target in nodes_dict:
                         # 每個對齊節點都印 INFO 會讓一次匯出產生上千行日誌；逐筆細節降為 DEBUG，總數另印一行
                         logger.debug(f"合併節點 GraphML ID '{clean_id}' -> DB ID '{target}'")
+                        # 類型與供應鏈層級以本體為準：LLM 會把「基板」這類分類節點抽成 product，
+                        # 照樣覆寫的話，分類節點會從核心視圖的骨幹中消失
                         merged_count += 1
-                        nodes_dict[target]["entity_type"] = ent_type
-                        nodes_dict[target]["group"] = "dynamic"
                     else:
                         # 建立新節點
                         nodes_dict[target] = {
@@ -148,7 +150,9 @@ class GraphService:
 
                 # graphml 的 source/target 只是 LightRAG 排序後的字母順序，方向要另外從原始抽取輸出還原
                 try:
-                    direction_index = await load_direction_index(WORKSPACE_DIR, list(G.nodes))
+                    direction_index = await _read_with_retry(
+                        "抽取快取", lambda: load_direction_index(WORKSPACE_DIR, list(G.nodes))
+                    )
                 except Exception:
                     logger.warning("無法還原關係方向，本次匯出的動態關係一律視為無方向", exc_info=True)
                     direction_index = DirectionIndex(votes={})

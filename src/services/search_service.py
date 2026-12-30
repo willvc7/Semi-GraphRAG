@@ -4,7 +4,7 @@ from fastapi import HTTPException, Depends
 from src.utils.logger import logger
 from src.config.settings import settings
 from src.query.doc_repository import DocumentRepository, get_document_repository
-from src.indexer.engine import GraphIndexer, QueryFailedError
+from src.indexer.engine import GraphIndexer
 from src.api.models import SearchResponse, SourceItem
 from src.utils.errors import REFUSAL_DETAIL, describe_service_failure
 
@@ -118,26 +118,18 @@ class SearchService:
             try:
                 try:
                     answer_obj = await self.indexer.query(query_text, **query_kwargs)
-                except QueryFailedError as e:
+                    full_answer = await self._collect_text(answer_obj)
+                except Exception as e:
+                    # 不只 QueryFailedError：初始化失敗、連線中斷、串流到一半斷線也都是服務問題
                     service_failed = True
                     failure_message = str(e)
-                    logger.warning(f"Attempt {attempt}: 查詢失敗（{describe_service_failure(failure_message)}）")
+                    logger.warning(f"Attempt {attempt}: 查詢失敗（{type(e).__name__}：{describe_service_failure(failure_message)}）")
                     continue
 
                 if answer_obj is None:
                     service_failed = True
                     logger.warning(f"Attempt {attempt}: LLM 未回傳任何內容（模型服務錯誤、配額或模型名稱無效）。")
                     continue
-
-                full_answer = ""
-                if inspect.isasyncgen(answer_obj):
-                    async for chunk in answer_obj:
-                        full_answer += chunk
-                elif inspect.isgenerator(answer_obj):
-                    for chunk in answer_obj:
-                        full_answer += chunk
-                else:
-                    full_answer = str(answer_obj)
 
                 if not full_answer.strip():
                     service_failed = True
@@ -232,8 +224,11 @@ class SearchService:
                 break
                     
             except Exception as e:
-                logger.error(f"Attempt {attempt} failed: {e}")
-                if attempt >= max_retries:
+                # 走到這裡代表驗證過程本身出錯。回答已在查詢快取中，不清掉的話重試只會拿到同一份
+                logger.error(f"Attempt {attempt} failed: {e}", exc_info=True)
+                real_sources_map = {}
+                await self.indexer.invalidate_query_cache(query_text)
+                if attempt >= max_retries and not service_failed:
                     raise HTTPException(status_code=500, detail="檢索與生成時發生連續錯誤，請稍後再試。")
 
         if not real_sources_map:
@@ -289,6 +284,17 @@ class SearchService:
             used_sources=used_sources,
         )
 
+    @staticmethod
+    async def _collect_text(result) -> str:
+        """把 LightRAG 的回傳值（字串、同步或非同步產生器、None）收成字串。"""
+        if result is None:
+            return ""
+        if inspect.isasyncgen(result):
+            return "".join([chunk async for chunk in result])
+        if inspect.isgenerator(result):
+            return "".join(result)
+        return str(result)
+
     async def _retrieve_context_only(self, query_text: str, query_kwargs: dict) -> SearchResponse:
         """only_need_context=True：只回傳檢索到的上下文，不呼叫 LLM 生成回答。
 
@@ -296,17 +302,13 @@ class SearchService:
         也不會有 References 區塊，若照常驗證必定失敗（舊行為：此參數一律回 500）。
         """
         try:
-            context = await self.indexer.query(query_text, **query_kwargs)
-        except QueryFailedError as e:
-
+            context = await self._collect_text(await self.indexer.query(query_text, **query_kwargs))
+        except Exception as e:
+            logger.warning(f"取得上下文失敗（{type(e).__name__}：{e}）")
             raise HTTPException(status_code=502, detail=describe_service_failure(str(e)))
-        if inspect.isasyncgen(context):
-            context = "".join([chunk async for chunk in context])
-        elif inspect.isgenerator(context):
-            context = "".join(context)
-        if not context or not str(context).strip():
+        if not context.strip():
             raise HTTPException(status_code=404, detail="找不到與此問題相關的圖譜上下文。")
-        return SearchResponse(answer=str(context), used_sources=[])
+        return SearchResponse(answer=context, used_sources=[])
 
 
 def get_search_service(

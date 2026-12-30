@@ -12,9 +12,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from src.api.security import ADMIN_RESPONSES, require_admin
-from src.config.overrides import AdminOverrides, apply_overrides_to_settings
+from src.config.overrides import AdminOverrides, apply_overrides_to_settings, db_company_names
 from src.config.settings import settings
-from src.ingestion.ontology_loader import OntologyLoader, resolve_ontology_path
+from src.ingestion.ontology_loader import OntologyFormatError, OntologyLoader, resolve_ontology_path
 from src.utils.logger import logger
 
 router = APIRouter(prefix="/admin", tags=["管理"])
@@ -35,18 +35,6 @@ def _base_yaml_config() -> dict:
     except Exception as e:
         logger.error(f"Failed to read settings.yaml for admin config: {e}")
         return {}
-
-
-def _db_entity_names() -> List[str]:
-    if not os.path.exists(settings.DB_PATH):
-        return []
-    try:
-        from src.query.duckdb_impl import DuckDBRepository
-        with DuckDBRepository() as repo:
-            return [n["name"] for n in repo.get_nodes() if n.get("name")]
-    except Exception as e:
-        logger.warning(f"Failed to read DuckDB entities for admin config: {e}")
-        return []
 
 
 def _ontology_stats() -> dict:
@@ -98,7 +86,7 @@ def _build_config_payload() -> dict:
     custom_rss = [u for u in eff_rss if u not in catalog_urls]
 
     extra_seeds = overrides.seed_entities_extra
-    db_seeds = _db_entity_names()
+    db_seeds = db_company_names(settings.DB_PATH)
     effective_seeds = sorted(set(list(base_seeds) + list(extra_seeds) + list(db_seeds)))
 
     return {
@@ -130,7 +118,10 @@ def get_admin_config():
 
 @router.put("/config", summary="更新來源與自訂 seed 實體", dependencies=[Depends(require_admin)], responses=ADMIN_RESPONSES)
 def update_admin_config(request: AdminConfigUpdate):
-    """寫入 data/admin_overrides.json 並立即生效，不修改 settings.yaml。"""
+    """寫入 data/admin_overrides.json 並立即生效，不修改 settings.yaml。
+
+    未提供的欄位維持不變；`reset_sources=true` 會還原來源設定，並忽略同一請求的來源清單。
+    """
     overrides = AdminOverrides()
 
     if request.reset_sources:
@@ -157,13 +148,23 @@ def update_admin_config(request: AdminConfigUpdate):
 
 @router.post("/ontology/reload", summary="重新載入產業本體", dependencies=[Depends(require_admin)], responses=ADMIN_RESPONSES)
 def reload_ontology():
-    """把產業本體重新載入 DuckDB，重複執行結果相同。"""
+    """讓 DuckDB 的本體與檔案內容一致：新增、更新，並移除檔案中已不存在的公司、分類與關係。"""
     try:
-        loader = OntologyLoader(resolve_ontology_path())
-        loader.load_and_transform()
+        path = resolve_ontology_path()
+        stats = OntologyLoader(path).load_and_transform()
         # 本體公司名稱即 seed 實體：重載後立即重算，下一次擷取就會用到
         apply_overrides_to_settings(settings)
-        return {"status": "success", "message": "靜態 ontology 已重新載入 DuckDB。"}
+        return {
+            "status": "success",
+            "message": (
+                f"已由 {os.path.basename(path)} 載入 {stats['companies']} 家公司、{stats['categories']} 個分類"
+                f"（移除 {stats['removed_entities']} 個已不在檔案中的項目）。"
+            ),
+        }
+    except OntologyFormatError as e:
+        # 訊息由載入器自行撰寫，不含路徑或 SQL，可以直接告訴使用者要修哪裡
+        logger.error(f"Ontology file is invalid: {e}")
+        raise HTTPException(status_code=500, detail=f"ontology 檔案格式有誤，未變更現有資料：{e}")
     except Exception as e:
         logger.error(f"Failed to reload ontology: {e}", exc_info=True)
         # 例外內容（檔案路徑、SQL）只寫進日誌，不回給前端

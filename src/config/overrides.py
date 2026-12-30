@@ -46,9 +46,12 @@ class AdminOverrides:
         return merged
 
     def save(self) -> None:
+        """先寫暫存檔再取代：直接覆寫若中途中斷會留下半個檔，下次載入就退回預設、使用者的設定全部消失。"""
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-        with open(self.path, "w", encoding="utf-8") as f:
+        tmp_path = self.path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(self.data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, self.path)
 
     @property
     def rss_feeds(self) -> Optional[List[str]]:
@@ -90,16 +93,21 @@ def _load_base_yaml() -> dict:
         return {}
 
 
-def _db_entity_names(db_path: str) -> List[str]:
-    """DuckDB 靜態本體中的實體名稱（DB 不存在或讀取失敗時回傳空清單）。"""
+def db_company_names(db_path: str) -> List[str]:
+    """DuckDB 靜態本體中的公司名稱（DB 不存在或讀取失敗時回傳空清單）。
+
+    不含供應鏈分類節點：「基板」「IC通路」這類分類詞若當成 seed，
+    新聞只要提到一家公司加一個分類詞就會通過「至少兩個實體」的共現過濾。
+    """
     if not os.path.exists(db_path):
         return []
     try:
         from src.query.duckdb_impl import DuckDBRepository
         with DuckDBRepository() as repo:
-            return [n["name"] for n in repo.get_nodes() if n.get("name")]
+            return [n["name"] for n in repo.get_nodes() if n["entity_type"] == "company" and n.get("name")]
     except Exception as e:
-        logger.info(f"[Settings] 無法從 DuckDB 抓取實體名稱，將僅使用 YAML 與自訂 seed：{e}")
+        # 少了公司 seed，之後的擷取幾乎會全部被過濾掉，必須看得到
+        logger.warning(f"[Settings] 無法從 DuckDB 讀取公司名稱，將僅使用 YAML 與自訂 seed：{e}")
         return []
 
 
@@ -107,7 +115,7 @@ def apply_overrides_to_settings(settings) -> None:
     """將 overrides 合併進記憶體中的 settings 單例。
 
     覆寫值為 None 時，還原為 settings.yaml 的基底值。
-    seed_entities 每次都由「YAML seeds + DuckDB 實體名稱 + 自訂 seeds」重新計算，
+    seed_entities 每次都由「YAML seeds + DuckDB 公司名稱 + 自訂 seeds」重新計算，
     因此移除自訂 seed 或重載 ontology 後會立即反映，而不是只增不減。
     需在 settings.py 載入後、以及每次 PUT /admin/config 或 ontology 重載後呼叫。
     """
@@ -120,7 +128,7 @@ def apply_overrides_to_settings(settings) -> None:
     scrapers["csv_files"] = overrides.csv_files if overrides.csv_files is not None else (base.get("csv_files") or [])
 
     yaml_seeds = (base_yaml.get("ontology") or {}).get("seed_entities") or []
-    db_seeds = _db_entity_names(settings.DB_PATH)
+    db_seeds = db_company_names(settings.DB_PATH)
     settings.ontology["seed_entities"] = sorted(
         set(yaml_seeds) | set(db_seeds) | set(overrides.seed_entities_extra)
     )
