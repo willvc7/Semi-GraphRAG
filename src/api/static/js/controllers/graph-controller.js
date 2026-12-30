@@ -180,6 +180,33 @@ async function waitForNodeObjects() {
 }
 
 /**
+ * text 是否提到 alias。英數邊界要完整，否則「TEL」會命中「Intel」、「4nm」會命中「1.4nm」。
+ */
+function mentionsAlias(text, alias) {
+    const isWord = ch => ch !== undefined && /[a-z0-9]/.test(ch);
+    const startsWithDigit = /[0-9]/.test(alias[0]);
+    for (let i = text.indexOf(alias); i !== -1; i = text.indexOf(alias, i + 1)) {
+        const before = text[i - 1];
+        const cutsStart = isWord(alias[0]) && (isWord(before) || (startsWithDigit && before === '.'));
+        const cutsEnd = isWord(alias[alias.length - 1]) && isWord(text[i + alias.length]);
+        if (!cutsStart && !cutsEnd) return true;
+    }
+    return false;
+}
+
+/**
+ * 找出 query / answer 指到此節點的別名（後端由別名表附上，例如 Google 的「谷歌」）；沒有則回傳 null。
+ * 重複節點合併後只剩主名稱，但使用者與 AI 回答仍會用舊名稱。
+ */
+function findAlias(node, q, a) {
+    const aliases = (node.aliases || []).map(alias => alias.toLowerCase());
+    return aliases.find(alias => alias === q)
+        || aliases.find(alias => (q && mentionsAlias(q, alias)) || (a && mentionsAlias(a, alias)))
+        || aliases.find(alias => q && alias.startsWith(q) && mentionsAlias(alias, q)) // 右上搜尋框只輸入別名的開頭；不比對中段，否則「聯電」會命中「群聯電子」
+        || null;
+}
+
+/**
  * 把名稱被 query / answer 提到的隱藏孤立節點加回圖上，回傳加回的數量。
  */
 function revealIsolatedMatches(query, answerText) {
@@ -190,7 +217,7 @@ function revealIsolatedMatches(query, answerText) {
     const matched = hiddenIsolatedNodes.filter(node => {
         const name = (node.name || '').toLowerCase();
         if (name.length < 2) return false;
-        return (q && (q.includes(name) || name.includes(q))) || (a && a.includes(name));
+        return (q && (q.includes(name) || name.includes(q))) || (a && a.includes(name)) || findAlias(node, q, a);
     });
     if (matched.length === 0) return 0;
     const ids = new Set(matched.map(n => n.id));
@@ -691,6 +718,8 @@ export const GraphController = {
                         isMatched = true; // 與問句/答案中某單詞完全一致
                     } else if (getAliasSubstr(q, safeName) || getAliasSubstr(a, safeName)) {
                         isMatched = true; // 問題/答案含節點名的獨特 ≥3 字元子字串（部分名稱/別名，如「海力士」⊂「SK海力士」）
+                    } else if (findAlias(node, q, a)) {
+                        isMatched = true; // 問題/答案用的是別名表中的其他寫法（如「谷歌」→ Google）
                     }
                 }
 
@@ -756,7 +785,9 @@ export const GraphController = {
         const idToName = {};
         const nodePos = {};
         nodes.forEach(node => {
-            idToName[node.id] = (node.name || '').toLowerCase();
+            const name = (node.name || '').toLowerCase();
+            // 問題用別名稱呼此節點時，以該別名計分，否則問題主角會拿不到分數
+            idToName[node.id] = queryLower.includes(name) ? name : (findAlias(node, queryLower, '') || name);
             if (node.x !== undefined && !isNaN(node.x)) {
                 nodePos[node.id] = { x: node.x, y: node.y, z: node.z };
             }

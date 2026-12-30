@@ -57,6 +57,19 @@ def load_alias_table(path: str = ALIASES_PATH) -> Dict[str, Tuple[str, str]]:
     return table
 
 
+def load_alias_names(path: str = ALIASES_PATH) -> Dict[str, List[str]]:
+    """回傳 canonical → 別名清單，供搜尋比對：節點合併後只剩主名稱，用舊名稱仍要找得到。
+
+    只影響搜尋便利性，因此讀取失敗時回傳空表，不讓整個列表或匯出跟著失敗。
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return {item["canonical"]: list(item.get("aliases", [])) for item in json.load(f).get("entities", [])}
+    except Exception as e:
+        logger.warning(f"無法讀取別名表 {path}，搜尋將只比對主名稱：{e}")
+        return {}
+
+
 @dataclass
 class NonEntityRules:
     names: Dict[str, str] = field(default_factory=dict)  # normalize_key(名稱) → 類別

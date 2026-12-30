@@ -141,3 +141,16 @@ def test_paths_follow_working_dir():
     assert graph_service.WORKSPACE_DIR == settings.working_dir
     assert Path(graph_service.DYNAMIC_GRAPH_PATH).parent == Path(settings.working_dir)
     assert graph_audit.DEFAULT_WS == reindex_workspace.DEFAULT_WS == settings.working_dir
+
+
+async def test_merged_nodes_carry_their_aliases(graph_path):
+    graph = nx.Graph()
+    graph.add_node("Google", entity_type="company")
+    graph.add_node("沒有別名的公司", entity_type="company")
+    nx.write_graphml(graph, graph_path)
+
+    nodes = {node["name"]: node for node in (await export())["nodes"]}
+
+    assert "谷歌" in nodes["Google"]["aliases"]
+    assert "TSMC" in nodes["台積電"]["aliases"]  # 本體節點也要有
+    assert "aliases" not in nodes["沒有別名的公司"]

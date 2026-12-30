@@ -23,8 +23,8 @@
 | 方法 | 路徑 | 權杖 | 說明 |
 |---|---|---|---|
 | `POST` | `/api/v1/search` | | 圖譜 RAG 問答，回傳答案與已驗證來源（詳見[下方說明](#問答post-apiv1search)） |
-| `GET` | `/api/v1/graph/export` | | 匯出合併後的圖譜節點與關係；`mode=full`（預設）或 `core`，`top_companies` 控制核心視圖的公司數；回應的 `warnings` 標明內容是否不完整（動態圖讀不到、關係方向無法還原） |
-| `GET` | `/api/v1/entities` | | 列出圖譜實體 |
+| `GET` | `/api/v1/graph/export` | | 匯出合併後的圖譜節點與關係；`mode=full`（預設）或 `core`，`top_companies` 控制核心視圖的公司數；回應的 `warnings` 標明內容是否不完整（動態圖讀不到、關係方向無法還原）；節點有其他寫法時附 `aliases` |
+| `GET` | `/api/v1/entities` | | 列出圖譜實體；`aliases` 為別名表中的其他寫法 |
 | `POST` | `/api/v1/entities/edit` | ✅ | 編輯或重新命名實體（只開放名稱、類型、描述；類型須在 schema 內或維持原類型） |
 | `POST` | `/api/v1/entities/merge` | ✅ | 合併重複實體 |
 | `DELETE` | `/api/v1/entities/{entity_name}` | ✅ | 刪除實體及其關係 |

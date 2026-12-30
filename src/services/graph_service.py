@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from src.config.settings import settings
 from src.utils.logger import logger
 from src.query.duckdb_impl import DuckDBRepository
+from src.indexer.normalizer import load_alias_names
 from src.indexer.relation_direction import DirectionIndex, load_direction_index
 from src.indexer.schema import LEGACY_TYPE_MAP, relation_type_of, relation_types_of
 
@@ -206,6 +207,11 @@ class GraphService:
                 logger.info(f"關係方向：{directed_count}/{G.number_of_edges()} 條動態關係已還原方向")
                         
             final_nodes = list(nodes_dict.values())
+            alias_names = load_alias_names()
+            for node in final_nodes:
+                aliases = alias_names.get(node.get("name"))
+                if aliases:
+                    node["aliases"] = aliases
             logger.info(f"Exported {len(final_nodes)} nodes and {len(links)} links")
 
             if mode == "core":

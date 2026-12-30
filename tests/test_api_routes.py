@@ -98,6 +98,9 @@ class FakeGraph:
     async def get_node(self, name):
         return self.nodes.get(name)
 
+    async def get_all_nodes(self):
+        return [{"id": name, **data} for name, data in self.nodes.items()]
+
 
 class FakeRag:
     def __init__(self, nodes):
@@ -131,6 +134,12 @@ def fake_rag(monkeypatch, dev_mode):
 
 def edit(client, name, **updated):
     return client.post("/api/v1/entities/edit", json={"entity_name": name, "updated_data": updated, "allow_rename": False})
+
+
+def test_entity_list_includes_aliases(client, fake_rag):
+    entities = {e["name"]: e for e in client.get("/api/v1/entities").json()["data"]}
+    assert "TSMC" in entities["台積電"]["aliases"]
+    assert entities["某節點"]["aliases"] == []
 
 
 def test_edit_rejects_out_of_schema_type(client, fake_rag):

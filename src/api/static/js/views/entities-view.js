@@ -128,6 +128,7 @@ export function initEntitiesView(tabRegistry) {
         const query = e.target.value.toLowerCase().trim();
         const filtered = allEntities.filter(ent =>
             ent.name.toLowerCase().includes(query) ||
+            (ent.aliases || []).some(alias => alias.toLowerCase().includes(query)) ||
             (ent.description && ent.description.toLowerCase().includes(query)) ||
             ent.type.toLowerCase().includes(query)
         );

@@ -4,6 +4,7 @@ from typing import Dict, List, Optional
 
 from src.api.security import ADMIN_RESPONSES, require_admin
 from src.indexer.engine import GraphIndexer
+from src.indexer.normalizer import load_alias_names
 from src.indexer.schema import ENTITY_TYPES
 from src.utils.logger import logger
 
@@ -81,9 +82,11 @@ async def list_all_entities():
         rag = await _get_rag()
 
         all_nodes = await rag.chunk_entity_relation_graph.get_all_nodes()
+        alias_names = load_alias_names()
         entities_list = [
             {
                 "name": node["id"],
+                "aliases": alias_names.get(node["id"], []),
                 "type": node.get("entity_type", "Unknown"),
                 "description": node.get("description", ""),
                 "source_id": node.get("source_id", "N/A"),
